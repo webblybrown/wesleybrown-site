@@ -12,7 +12,9 @@ Each change bumps the version in three places: `WBT_VERSION` in `functions.php`,
 
 ## daily-social-share/
 
-The "Daily Social Share" plugin (daily approved posts to the Facebook Page and Instagram). Not yet in this repository.
+The "Daily Social Share" plugin (currently 1.8.0): daily posts to the Facebook Page and Instagram. It only ever posts images that have been approved; "Post now" with its confirmation is the one approved shortcut.
+
+To install: zip the `daily-social-share` folder and upload it under Plugins > Add New > Upload Plugin.
 
 ## Secrets
 
