@@ -16,6 +16,15 @@ The "Daily Social Share" plugin (currently 1.8.0): daily posts to the Facebook P
 
 To install: zip the `daily-social-share` folder and upload it under Plugins > Add New > Upload Plugin.
 
+## wb-connect/
+
+The "WB Connect" plugin. Two jobs:
+
+- **Push to live.** Every push to `main` runs `.github/workflows/deploy.yml`, which zips the three folders and posts them to the site, signed with the `WB_DEPLOY_SECRET` repository secret. The site checks the signature, checks every PHP file parses, backs up what it is about to replace (last 5 kept in `wp-content/wbc-backups/`), installs, then loads the home page and blog. If either breaks, the previous version is put back and the job fails. No GitHub token is stored on the site, and the secret does not expire.
+- **Claude connector.** A private address (Settings > WB Connect) that the Claude app can be given as a custom connector. It can read the site's content, galleries, media, settings (never keys), the social queue, the error log and deploy history; it can roll back a deploy and edit photo titles/alt text and SEO fields. It cannot approve or post anything to social media.
+
+Bump the plugin's version in `wb-connect.php` (header and `WBC_VERSION`) when it changes.
+
 ## Secrets
 
 No API keys or tokens live in this code. The OpenAI key and the Meta app details are saved in WordPress settings on the site and must never be committed.

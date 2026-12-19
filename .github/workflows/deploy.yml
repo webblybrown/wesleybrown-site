@@ -1,0 +1,51 @@
+name: Push to live
+
+# Every push to main sends the theme and plugins to wesleybrown.co.uk.
+# The site checks the signature, backs up what it has, installs the new code,
+# loads the home page, and puts the old version back if anything broke.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'wb-theme/**'
+      - 'daily-social-share/**'
+      - 'wb-connect/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check every PHP file parses
+        run: |
+          find wb-theme daily-social-share wb-connect -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: Bundle
+        run: zip -qr bundle.zip wb-theme daily-social-share wb-connect -x '*.DS_Store'
+
+      - name: Send to the site
+        env:
+          SECRET: ${{ secrets.WB_DEPLOY_SECRET }}
+          URL: https://wesleybrown.co.uk/wp-json/wb-connect/v1/deploy
+        run: |
+          if [ -z "$SECRET" ]; then echo "::error::Add the WB_DEPLOY_SECRET repository secret (from Settings > WB Connect on the site)."; exit 1; fi
+          now=$(date +%s)
+          body=$(sha256sum bundle.zip | cut -d' ' -f1)
+          sig=$(printf '%s.%s' "$now" "$body" | openssl dgst -sha256 -hmac "$SECRET" | sed 's/^.* //')
+          code=$(curl -sS -o reply.json -w '%{http_code}' --max-time 170 \
+            -X POST "$URL" \
+            -H 'Content-Type: application/zip' \
+            -H "X-WBC-Time: $now" \
+            -H "X-WBC-Signature: $sig" \
+            -H "X-WBC-Commit: $GITHUB_SHA" \
+            --data-binary @bundle.zip)
+          echo "HTTP $code"
+          cat reply.json; echo
+          cat reply.json >> "$GITHUB_STEP_SUMMARY" || true
+          [ "$code" = "200" ]
