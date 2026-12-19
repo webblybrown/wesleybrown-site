@@ -1,0 +1,19 @@
+name: Check the code
+
+# The site fetches this repository itself when asked to "push it live"
+# (Settings > WB Connect on the site, or the Claude connector), so nothing
+# here needs a secret. This only checks that every PHP file parses.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check every PHP file parses
+        run: |
+          find wb-theme daily-social-share wb-connect -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null

@@ -472,5 +472,3 @@ today about a trip years ago does not put its photographs there, and
 whatever you uploaded last leads the line. A file with no date saved in it
 counts as recent unless it sits in a post whose other photographs are old.
 With nothing recent the section is not shown.
-
-Deployed from GitHub by WB Connect.

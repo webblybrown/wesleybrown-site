@@ -95,6 +95,18 @@ class WBC_Tools {
 				'input'       => $none,
 			),
 			array(
+				'name'        => 'deploy_from_github',
+				'write'       => true,
+				'description' => 'Push to live: fetch the code from the GitHub repository (main, or one full commit id) and install whatever changed. Backs up first, checks the PHP, loads the site afterwards and undoes itself if the site broke. Only when Wesley asks to push or deploy.',
+				'input'       => array( 'type' => 'object', 'properties' => array( 'commit' => array( 'type' => 'string', 'description' => 'Full 40-character commit id. Leave out for the newest on main.' ) ) ),
+			),
+			array(
+				'name'        => 'site_action',
+				'write'       => true,
+				'description' => 'Call any tool of this connector by name, including ones added after your tool list was loaded. tool="help" lists every tool with its inputs. The same rules apply as for the tool itself.',
+				'input'       => array( 'type' => 'object', 'properties' => array( 'tool' => array( 'type' => 'string' ), 'input' => array( 'type' => 'object' ) ), 'required' => array( 'tool' ) ),
+			),
+			array(
 				'name'        => 'rollback_deploy',
 				'write'       => true,
 				'description' => 'Put the theme and plugins back to how they were before a deploy. Uses the newest backup unless a backup id from deploy_status is given. Only when Wesley asks.',
@@ -134,7 +146,21 @@ class WBC_Tools {
 	}
 
 	public static function run( $name, $args ) {
+		if ( 'site_action' === $name ) {
+			$name = isset( $args['tool'] ) ? (string) $args['tool'] : '';
+			$args = isset( $args['input'] ) && is_array( $args['input'] ) ? $args['input'] : array();
+			if ( '' === $name || 'help' === $name || 'site_action' === $name ) {
+				return array_map(
+					function ( $t ) {
+						return array( 'name' => $t['name'], 'description' => $t['description'], 'input' => $t['input'] );
+					},
+					self::all()
+				);
+			}
+		}
 		switch ( $name ) {
+			case 'deploy_from_github':
+				return WBC_Deploy::pull( isset( $args['commit'] ) ? (string) $args['commit'] : '' );
 			case 'site_overview':
 				return self::overview();
 			case 'list_content':

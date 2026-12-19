@@ -101,6 +101,61 @@ class WBC_Deploy {
 	}
 
 	/**
+	 * Fetch the code from the GitHub repository and install it. The
+	 * repository is public, so no token is needed.
+	 *
+	 * @param string $commit A full commit id, or '' for the newest on main.
+	 * @return array
+	 */
+	public static function pull( $commit = '' ) {
+		$commit = preg_replace( '/[^0-9a-f]/', '', strtolower( (string) $commit ) );
+		if ( '' !== $commit && 40 !== strlen( $commit ) ) {
+			return array( 'ok' => false, 'error' => 'Give the full 40-character commit id, or none for the newest.' );
+		}
+		if ( get_transient( 'wbc_busy' ) ) {
+			return array( 'ok' => false, 'error' => 'Another update is still running. Try again in a minute.' );
+		}
+		set_transient( 'wbc_busy', 1, 180 );
+		try {
+			$reply = wp_remote_get(
+				'https://codeload.github.com/' . WBC_REPO . '/zip/' . ( $commit ? $commit : 'refs/heads/main' ),
+				array( 'timeout' => 60, 'headers' => array( 'Cache-Control' => 'no-cache' ) )
+			);
+			if ( is_wp_error( $reply ) ) {
+				throw new RuntimeException( 'Could not reach GitHub: ' . $reply->get_error_message() );
+			}
+			$code = (int) wp_remote_retrieve_response_code( $reply );
+			if ( 404 === $code ) {
+				throw new RuntimeException( 'GitHub has no such code to download. The repository must be public and the commit must exist.' );
+			}
+			if ( 200 !== $code ) {
+				throw new RuntimeException( 'GitHub replied with an error (' . $code . ').' );
+			}
+			$zip = (string) wp_remote_retrieve_body( $reply );
+
+			// GitHub writes the commit id into the zip as its comment.
+			$sha = $commit;
+			if ( '' === $sha ) {
+				$tmp = wp_tempnam( 'wbc' );
+				file_put_contents( $tmp, $zip );
+				$peek = new ZipArchive();
+				if ( true === $peek->open( $tmp ) ) {
+					$sha = preg_replace( '/[^0-9a-f]/', '', strtolower( (string) $peek->getArchiveComment() ) );
+					$peek->close();
+				}
+				@unlink( $tmp ); // phpcs:ignore
+			}
+			$result = self::install( $zip, substr( $sha, 0, 40 ) );
+		} catch ( Throwable $e ) {
+			$result = array( 'ok' => false, 'error' => $e->getMessage() );
+		}
+		delete_transient( 'wbc_busy' );
+		$result['commit'] = substr( (string) ( isset( $sha ) ? $sha : $commit ), 0, 7 );
+		self::log( $result );
+		return $result;
+	}
+
+	/**
 	 * Unpack, check, back up, swap in, test the site; undo if it broke.
 	 *
 	 * @param string $zip Zip file contents.
@@ -136,10 +191,17 @@ class WBC_Deploy {
 			$archive->extractTo( $work . '/in' );
 			$archive->close();
 
+			// GitHub's own zips put everything inside one top folder.
+			$base = $work . '/in';
+			$tops = array_values( array_diff( (array) scandir( $base ), array( '.', '..' ) ) );
+			if ( 1 === count( $tops ) && is_dir( $base . '/' . $tops[0] ) && ! isset( self::packages()[ $tops[0] ] ) ) {
+				$base .= '/' . $tops[0];
+			}
+
 			// What is in it, checked before anything on the site is touched.
 			$found = array();
 			foreach ( self::packages() as $name => $spec ) {
-				$dir = $work . '/in/' . $name;
+				$dir = $base . '/' . $name;
 				if ( ! is_dir( $dir ) ) {
 					continue;
 				}
@@ -161,18 +223,19 @@ class WBC_Deploy {
 			// Only what actually differs from what is live is replaced.
 			$changed = array();
 			foreach ( $found as $name ) {
-				if ( self::fingerprint( $work . '/in/' . $name ) !== self::fingerprint( self::target( $name ) ) ) {
+				if ( self::fingerprint( $base . '/' . $name ) !== self::fingerprint( self::target( $name ) ) ) {
 					$changed[] = $name;
 				}
 			}
 			if ( ! $changed ) {
+				update_option( 'wbc_live_commit', $sha, false );
 				return array( 'ok' => true, 'changed' => array(), 'message' => 'Already up to date.', 'versions' => self::versions() );
 			}
 
 			$backup = self::backup( $changed, $sha );
 			$done   = array();
 			foreach ( $changed as $name ) {
-				self::swap( $work . '/in/' . $name, self::target( $name ) );
+				self::swap( $base . '/' . $name, self::target( $name ) );
 				$done[] = $name;
 			}
 			self::refresh();
@@ -405,12 +468,24 @@ class WBC_Deploy {
 		return $result;
 	}
 
-	/** New code is on disk: make PHP and WordPress notice. */
+	/**
+	 * New code is on disk: make PHP and WordPress notice.
+	 *
+	 * Only the files that were replaced are dropped from PHP's code cache,
+	 * not the whole cache at once.
+	 */
 	public static function refresh() {
-		if ( function_exists( 'opcache_reset' ) ) {
-			@opcache_reset(); // phpcs:ignore
-		}
 		clearstatcache();
+		if ( function_exists( 'opcache_invalidate' ) ) {
+			foreach ( array_keys( self::packages() ) as $name ) {
+				$dir = self::target( $name );
+				foreach ( self::files( $dir ) as $rel ) {
+					if ( '.php' === strtolower( substr( $rel, -4 ) ) ) {
+						@opcache_invalidate( $dir . '/' . $rel, true ); // phpcs:ignore
+					}
+				}
+			}
+		}
 		wp_clean_themes_cache();
 		wp_cache_delete( 'plugins', 'plugins' );
 		do_action( 'wbc_code_changed' );
@@ -429,29 +504,52 @@ class WBC_Deploy {
 		$detail = '';
 		$urls   = array( home_url( '/' ), home_url( '/blog/' ) );
 		foreach ( $urls as $url ) {
-			$reply = wp_remote_get(
-				add_query_arg( 'wbc-check', time(), $url ),
-				array(
-					'timeout'     => 25,
-					'redirection' => 3,
-					'headers'     => array( 'Cache-Control' => 'no-cache' ),
-				)
-			);
-			if ( is_wp_error( $reply ) ) {
-				$pages[] = array( 'url' => $url, 'result' => 'could not be checked: ' . $reply->get_error_message() );
+			// A page gets three goes a couple of seconds apart: straight after
+			// files change, a first request can fail and the next be fine.
+			$bad   = '';
+			$code  = 0;
+			$html  = '';
+			$tries = 0;
+			$error = null;
+			for ( $go = 1; $go <= 3; $go++ ) {
+				$tries = $go;
+				$reply = wp_remote_get(
+					add_query_arg( 'wbc-check', time() . $go, $url ),
+					array(
+						'timeout'     => 20,
+						'redirection' => 3,
+						'headers'     => array( 'Cache-Control' => 'no-cache' ),
+					)
+				);
+				if ( is_wp_error( $reply ) ) {
+					$error = $reply;
+					break;
+				}
+				$code = (int) wp_remote_retrieve_response_code( $reply );
+				$html = (string) wp_remote_retrieve_body( $reply );
+				$bad  = '';
+				if ( $code >= 500 ) {
+					$bad = 'server error ' . $code;
+				} elseif ( preg_match( '/(Fatal error|Parse error)<\/b>:|There has been a critical error on this website/i', $html ) ) {
+					$bad = 'a PHP error on the page';
+				} elseif ( 200 === $code && false === stripos( $html, '</html>' ) ) {
+					$bad = 'the page was cut off';
+				}
+				if ( '' === $bad ) {
+					break;
+				}
+				sleep( 2 );
+			}
+			if ( $error ) {
+				$pages[] = array( 'url' => $url, 'result' => 'could not be checked: ' . $error->get_error_message() );
 				continue;
 			}
-			$code = (int) wp_remote_retrieve_response_code( $reply );
-			$html = (string) wp_remote_retrieve_body( $reply );
-			$bad  = '';
-			if ( $code >= 500 ) {
-				$bad = 'server error ' . $code;
-			} elseif ( preg_match( '/(Fatal error|Parse error)<\/b>:|There has been a critical error on this website/i', $html ) ) {
-				$bad = 'a PHP error on the page';
-			} elseif ( 200 === $code && false === stripos( $html, '</html>' ) ) {
-				$bad = 'the page was cut off';
+			$page = array( 'url' => $url, 'status' => $code, 'bytes' => strlen( $html ), 'tries' => $tries, 'result' => $bad ? $bad : 'fine' );
+			if ( $bad ) {
+				// What the page actually said, to help find the cause.
+				$page['said'] = substr( trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( preg_replace( '/<(script|style)\b.*?<\/\1>/is', '', $html ) ) ) ), 0, 400 );
 			}
-			$pages[] = array( 'url' => $url, 'status' => $code, 'bytes' => strlen( $html ), 'result' => $bad ? $bad : 'fine' );
+			$pages[] = $page;
 			if ( $bad && ! $broken ) {
 				$broken = true;
 				$detail = $url . ': ' . $bad . '.';

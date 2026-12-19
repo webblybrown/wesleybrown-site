@@ -26,6 +26,9 @@ class WBC_Admin {
 			delete_option( 'wbc_deploy_secret' );
 			wbc_secret( 'wbc_deploy_secret' );
 			$note = 'New deploy secret made. Update the WB_DEPLOY_SECRET secret on GitHub, or pushes will be refused.';
+		} elseif ( 'pull' === $do ) {
+			$result = WBC_Deploy::pull();
+			$note   = ! empty( $result['ok'] ) ? $result['message'] : 'Not updated: ' . $result['error'];
 		} elseif ( 'rollback' === $do ) {
 			$result = WBC_Deploy::rollback( isset( $_POST['backup'] ) ? sanitize_file_name( wp_unslash( $_POST['backup'] ) ) : '' );
 			$note   = ! empty( $result['ok'] ) ? $result['message'] : 'Could not roll back: ' . $result['error'];
@@ -81,10 +84,9 @@ class WBC_Admin {
 			</p>
 			<?php self::button( 'check', 'Run a site check' ); ?>
 
-			<h2>1. Pushing code live from GitHub</h2>
-			<p>Copy this secret into the GitHub repository: <strong>Settings &rsaquo; Secrets and variables &rsaquo; Actions &rsaquo; New repository secret</strong>, named <code>WB_DEPLOY_SECRET</code>. It does not expire. Treat it like a password: do not paste it into a chat.</p>
-			<p><input type="text" readonly class="large-text code" value="<?php echo esc_attr( wbc_secret( 'wbc_deploy_secret' ) ); ?>" onclick="this.select()" /></p>
-			<?php self::button( 'new_deploy', 'Make a new deploy secret', 'button', '', 'The current secret will stop working. Continue?' ); ?>
+			<h2>1. Putting code live from GitHub</h2>
+			<p>The code is fetched from <code><?php echo esc_html( WBC_REPO ); ?></code> (the <code>main</code> branch). Claude does this through the connector when you say "push it live"; this button does the same by hand. What is being replaced is backed up first, and put back automatically if the site breaks.</p>
+			<?php self::button( 'pull', 'Update from GitHub now', 'button button-primary' ); ?>
 
 			<h2>2. The Claude connector</h2>
 			<p>In the Claude app: <strong>Settings &rsaquo; Connectors &rsaquo; Add custom connector</strong>, and paste this address. The long code in it is the password, so do not share it or paste it into a chat.</p>

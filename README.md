@@ -20,7 +20,7 @@ To install: zip the `daily-social-share` folder and upload it under Plugins > Ad
 
 The "WB Connect" plugin. Two jobs:
 
-- **Push to live.** Every push to `main` runs `.github/workflows/deploy.yml`, which zips the three folders and posts them to the site, signed with the `WB_DEPLOY_SECRET` repository secret. The site checks the signature, checks every PHP file parses, backs up what it is about to replace (last 5 kept in `wp-content/wbc-backups/`), installs, then loads the home page and blog. If either breaks, the previous version is put back and the job fails. No GitHub token is stored on the site, and the secret does not expire.
+- **Push to live.** The site fetches this repository's `main` branch itself (the repository is public, so no token or secret is needed) when asked to: the `deploy_from_github` tool of the Claude connector, or the "Update from GitHub now" button under Settings > WB Connect. It checks every PHP file parses, backs up what it is about to replace (last 5 kept in `wp-content/wbc-backups/`), installs only what changed, then loads the home page and blog. If either breaks, the previous version is put back. GitHub Actions only checks the PHP; it does not deploy (the host's bot protection blocks GitHub's servers).
 - **Claude connector.** A private address (Settings > WB Connect) that the Claude app can be given as a custom connector. It can read the site's content, galleries, media, settings (never keys), the social queue, the error log and deploy history; it can roll back a deploy and edit photo titles/alt text and SEO fields. It cannot approve or post anything to social media.
 
 Bump the plugin's version in `wb-connect.php` (header and `WBC_VERSION`) when it changes.
