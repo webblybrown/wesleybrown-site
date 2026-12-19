@@ -89,7 +89,12 @@ $wbt_logo    = wbt_logo_id();
 		<?php endif; ?>
 	</div>
 
-	<p class="wbt-legal"><?php echo esc_html( wbt_text( 'footer_text' ) ); ?></p>
+	<p class="wbt-legal">
+		<?php echo esc_html( wbt_text( 'footer_text' ) ); ?>
+		<?php if ( get_privacy_policy_url() ) : ?>
+			<a href="<?php echo esc_url( get_privacy_policy_url() ); ?>"><?php esc_html_e( 'Privacy', 'wb-gallery' ); ?></a>
+		<?php endif; ?>
+	</p>
 </footer>
 
 <?php wp_footer(); ?>

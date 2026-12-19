@@ -5,7 +5,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WBT_VERSION', '4.3.0' );
+define( 'WBT_VERSION', '4.4.0' );
 
 /*
  * Galleries, the Envira import, favourites and the home slider are part of
@@ -45,12 +45,15 @@ if ( ! class_exists( 'WBG_Galleries' ) ) {
 
 require_once get_template_directory() . '/inc/template-tags.php';
 require_once get_template_directory() . '/inc/search.php';
+require_once get_template_directory() . '/inc/seo.php';
 require_once get_template_directory() . '/inc/class-wbt-prints.php';
 WBT_Prints::init();
 
 if ( is_admin() ) {
 	require_once get_template_directory() . '/inc/class-wbt-quickpost.php';
 	WBT_Quickpost::init();
+	require_once get_template_directory() . '/inc/class-wbt-alt.php';
+	WBT_Alt::init();
 }
 
 // Loaded on the public site too: it forwards the old addresses of renamed images.

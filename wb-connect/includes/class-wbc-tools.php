@@ -65,6 +65,12 @@ class WBC_Tools {
 				'input'       => $none,
 			),
 			array(
+				'name'        => 'shop_status',
+				'write'       => false,
+				'description' => 'Whether prints can actually be bought: WooCommerce "coming soon" mode, which payment methods are switched on, the delivery zones and rates, and the print prices.',
+				'input'       => $none,
+			),
+			array(
 				'name'        => 'social_queue',
 				'write'       => false,
 				'description' => 'The Daily Social Share schedule: what is queued for which day, whether each is approved, and what was sent recently. Read only: approving and posting stay with Wesley in wp-admin.',
@@ -128,6 +134,22 @@ class WBC_Tools {
 				),
 			),
 			array(
+				'name'        => 'update_content',
+				'write'       => true,
+				'description' => 'Change a post or page: its title, address (slug), text, or whether it is published or a draft. Only the fields given are changed, and WordPress keeps the previous version as a revision. Ask Wesley first.',
+				'input'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'id'      => array( 'type' => 'integer' ),
+						'title'   => array( 'type' => 'string' ),
+						'slug'    => array( 'type' => 'string' ),
+						'content' => array( 'type' => 'string', 'description' => 'The whole new text, as HTML or blocks' ),
+						'status'  => array( 'type' => 'string', 'enum' => array( 'publish', 'draft' ) ),
+					),
+					'required'   => array( 'id' ),
+				),
+			),
+			array(
 				'name'        => 'update_seo',
 				'write'       => true,
 				'description' => 'Change a post or page\'s SEO title, meta description or excerpt (Rank Math fields). Only the fields given are changed. The post\'s own text is not touched. Ask Wesley first.',
@@ -137,6 +159,7 @@ class WBC_Tools {
 						'id'          => array( 'type' => 'integer' ),
 						'seo_title'   => array( 'type' => 'string' ),
 						'description' => array( 'type' => 'string' ),
+						'keyword'     => array( 'type' => 'string', 'description' => 'Rank Math focus keyword' ),
 						'excerpt'     => array( 'type' => 'string' ),
 					),
 					'required'   => array( 'id' ),
@@ -192,6 +215,10 @@ class WBC_Tools {
 				return self::update_media( $args );
 			case 'update_seo':
 				return self::update_seo( $args );
+			case 'update_content':
+				return self::update_content( $args );
+			case 'shop_status':
+				return self::shop();
 		}
 		return array( 'error' => 'Unknown tool.' );
 	}
@@ -498,6 +525,68 @@ class WBC_Tools {
 		return array( 'ok' => true, 'id' => $id, 'title' => $now->post_title, 'alt' => (string) get_post_meta( $id, '_wp_attachment_image_alt', true ), 'caption' => $now->post_excerpt );
 	}
 
+	private static function update_content( $args ) {
+		$id   = isset( $args['id'] ) ? (int) $args['id'] : 0;
+		$post = $id ? get_post( $id ) : null;
+		if ( ! $post || ! in_array( $post->post_type, array( 'post', 'page' ), true ) ) {
+			return array( 'error' => 'No post or page has that id.' );
+		}
+		$change = array( 'ID' => $id );
+		if ( isset( $args['title'] ) ) {
+			$change['post_title'] = sanitize_text_field( $args['title'] );
+		}
+		if ( isset( $args['slug'] ) ) {
+			$change['post_name'] = sanitize_title( $args['slug'] );
+		}
+		if ( isset( $args['content'] ) ) {
+			$change['post_content'] = wp_kses_post( (string) $args['content'] );
+		}
+		if ( isset( $args['status'] ) && in_array( $args['status'], array( 'publish', 'draft' ), true ) ) {
+			$change['post_status'] = $args['status'];
+		}
+		if ( count( $change ) < 2 ) {
+			return array( 'error' => 'Nothing to change was given.' );
+		}
+		$done = wp_update_post( wp_slash( $change ), true );
+		if ( is_wp_error( $done ) ) {
+			return array( 'error' => $done->get_error_message() );
+		}
+		$now = get_post( $id );
+		return array( 'ok' => true, 'id' => $id, 'title' => $now->post_title, 'status' => $now->post_status, 'url' => get_permalink( $now ) );
+	}
+
+	private static function shop() {
+		if ( ! function_exists( 'WC' ) ) {
+			return array( 'error' => 'WooCommerce is not active.' );
+		}
+		$methods = array();
+		foreach ( WC()->payment_gateways()->payment_gateways() as $gateway ) {
+			if ( 'yes' === $gateway->enabled ) {
+				$methods[] = $gateway->get_title() ? wp_strip_all_tags( $gateway->get_title() ) : $gateway->id;
+			}
+		}
+		$zones = array();
+		foreach ( array_merge( WC_Shipping_Zones::get_zones(), array( array( 'zone_id' => 0 ) ) ) as $row ) {
+			$zone  = new WC_Shipping_Zone( (int) $row['zone_id'] );
+			$rates = array();
+			foreach ( $zone->get_shipping_methods( true ) as $method ) {
+				$cost    = isset( $method->cost ) ? $method->cost : ( isset( $method->min_amount ) ? 'free over ' . $method->min_amount : '' );
+				$rates[] = trim( $method->get_title() . ' ' . $cost );
+			}
+			$zones[] = array( 'zone' => $zone->get_zone_name(), 'rates' => $rates );
+		}
+		return array(
+			'coming_soon'      => 'yes' === get_option( 'woocommerce_coming_soon' ),
+			'only_store_pages' => 'yes' === get_option( 'woocommerce_store_pages_only' ),
+			'note'             => 'While coming soon is on, visitors cannot reach the basket or checkout, so nobody can buy a print.',
+			'payment_methods'  => $methods,
+			'delivery'         => $zones,
+			'prints'           => self::scrub( get_option( 'wbt_prints', array() ) ),
+			'currency'         => get_option( 'woocommerce_currency' ),
+			'orders_so_far'    => function_exists( 'wc_orders_count' ) ? (int) wc_orders_count( 'processing' ) + (int) wc_orders_count( 'completed' ) : null,
+		);
+	}
+
 	private static function update_seo( $args ) {
 		$id   = isset( $args['id'] ) ? (int) $args['id'] : 0;
 		$post = $id ? get_post( $id ) : null;
@@ -509,6 +598,9 @@ class WBC_Tools {
 		}
 		if ( isset( $args['description'] ) ) {
 			update_post_meta( $id, 'rank_math_description', sanitize_textarea_field( $args['description'] ) );
+		}
+		if ( isset( $args['keyword'] ) ) {
+			update_post_meta( $id, 'rank_math_focus_keyword', sanitize_text_field( $args['keyword'] ) );
 		}
 		if ( isset( $args['excerpt'] ) ) {
 			wp_update_post( array( 'ID' => $id, 'post_excerpt' => sanitize_textarea_field( $args['excerpt'] ) ) );

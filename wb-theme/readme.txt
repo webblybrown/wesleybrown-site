@@ -1,5 +1,5 @@
 === Wesley Brown (theme) ===
-Version: 4.3.0
+Version: 4.4.0
 Requires at least: 5.8
 Requires PHP: 7.4
 
@@ -473,4 +473,3 @@ whatever you uploaded last leads the line. A file with no date saved in it
 counts as recent unless it sits in a post whose other photographs are old.
 With nothing recent the section is not shown.
 
-Deployed from GitHub by WB Connect.

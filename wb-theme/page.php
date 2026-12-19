@@ -16,6 +16,9 @@ while ( have_posts() ) {
 	if ( $wbt_gallery ) {
 		$wbt_ids   = WBG_Galleries::get_images( $wbt_gallery );
 		$wbt_intro = trim( (string) get_post_meta( $wbt_gallery, '_wbg_intro', true ) );
+		// Words written on the page itself: before the gallery they are the
+		// introduction (unless the gallery has its own), after it they follow.
+		$wbt_text  = wbt_gallery_page_text( get_post() );
 		?>
 		<article <?php post_class( 'wbt-gallery-page' ); ?>>
 			<header class="wbt-gallery-head">
@@ -31,6 +34,8 @@ while ( have_posts() ) {
 				</div>
 				<?php if ( '' !== $wbt_intro ) : ?>
 					<div class="wbt-lede"><?php echo wp_kses_post( wpautop( esc_html( $wbt_intro ) ) ); ?></div>
+				<?php elseif ( '' !== $wbt_text[0] ) : ?>
+					<div class="wbt-lede wbt-lede-long"><?php echo $wbt_text[0]; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_kses_post in wbt_gallery_page_text ?></div>
 				<?php endif; ?>
 			</header>
 
@@ -39,6 +44,12 @@ while ( have_posts() ) {
 			<div class="wbt-gallery-body">
 				<?php echo WBG_Galleries::render( $wbt_gallery ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</div>
+
+			<?php if ( '' !== $wbt_text[1] ) : ?>
+				<section class="wbt-wrap wbt-gallery-words entry-content is-prose">
+					<?php echo $wbt_text[1]; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_kses_post in wbt_gallery_page_text ?>
+				</section>
+			<?php endif; ?>
 
 			<?php
 			wbt_gallery_schema( $wbt_gallery );

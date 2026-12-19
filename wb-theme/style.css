@@ -1,7 +1,7 @@
 /*
 Theme Name: Wesley Brown
 Description: A theme for an urban explorer, traveller and photographer. Full-bleed photographs, gallery names set to the width of the page, and every gallery and report tinted with the colour of its own lead photograph. Galleries, lightbox, Envira import and the favourites slider are built in; no page builder or gallery plugin needed.
-Version: 4.3.0
+Version: 4.4.0
 Requires at least: 5.8
 Requires PHP: 7.4
 License: GPL-2.0-or-later
@@ -1980,3 +1980,10 @@ body.wbt-buy-open { overflow: hidden; }
 	.wbt-sorts { margin-left: 0; }
 	.wbt-views { margin-left: auto; }
 }
+
+/* Words on a gallery page: a longer introduction above, the rest below. */
+.wbt-lede-long { max-width: 74ch; }
+.wbt-lede-long h2 { font-size: clamp(20px, 2vw, 26px); margin: 0 0 12px; }
+.wbt-lede-long p { margin: 0 0 12px; }
+.wbt-gallery-words { max-width: 760px; margin: clamp(36px, 5vw, 72px) auto 0; }
+.wbt-legal a { margin-left: 14px; color: inherit; }
