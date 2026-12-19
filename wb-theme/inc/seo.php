@@ -131,6 +131,7 @@ function wbt_seo_setup() {
 		'2026-12-post-seo'      => 'wbt_setup_post_seo',
 		'2026-12-travel'        => 'wbt_setup_travel',
 		'2026-12-housekeeping'  => 'wbt_setup_housekeeping',
+		'2026-12-sitemap'       => 'wbt_setup_sitemap',
 	);
 	foreach ( $jobs as $key => $job ) {
 		if ( isset( $done[ $key ] ) ) {
@@ -381,4 +382,14 @@ function wbt_privacy_text() {
 		. '<p>Under UK data protection law you can ask for a copy of the information held about you, ask for it to be corrected or deleted, or object to how it is used. To do any of these, <a href="' . $contact . '">get in touch</a>. If you are unhappy with the answer you can complain to the Information Commissioner\'s Office (ico.org.uk).</p>'
 		. '<h2>Photographs</h2>'
 		. '<p>All photographs on this site are © Wesley Brown. Please <a href="' . $contact . '">ask</a> before using them.</p>';
+}
+
+/**
+ * Rank Math keeps a saved copy of each sitemap. Throw it away so the next
+ * one is built with the renamed pages, the new ones and the gallery images.
+ */
+function wbt_setup_sitemap() {
+	if ( class_exists( '\\RankMath\\Sitemap\\Cache' ) ) {
+		\RankMath\Sitemap\Cache::invalidate_storage();
+	}
 }
