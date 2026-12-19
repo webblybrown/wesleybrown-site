@@ -65,6 +65,26 @@ class WBC_Tools {
 				'input'       => $none,
 			),
 			array(
+				'name'        => 'search_performance',
+				'write'       => false,
+				'description' => 'Google Search Console figures that Rank Math has collected: clicks, impressions and average position, grouped by search query or by page, over the last N days. Shows what the site is found for. Empty until Rank Math has been connected to Search Console for a day or two.',
+				'input'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'by'       => array( 'type' => 'string', 'enum' => array( 'query', 'page' ) ),
+						'days'     => array( 'type' => 'integer', 'description' => 'Default 28, up to 480' ),
+						'contains' => array( 'type' => 'string', 'description' => 'Only queries or pages containing this text' ),
+						'limit'    => array( 'type' => 'integer', 'description' => 'Up to 200, default 50' ),
+					),
+				),
+			),
+			array(
+				'name'        => 'not_found_log',
+				'write'       => false,
+				'description' => 'Addresses visitors and search engines asked for that do not exist (Rank Math\'s 404 monitor), most requested first. Used to decide which old addresses need redirecting. Needs the 404 Monitor module switched on in Rank Math.',
+				'input'       => array( 'type' => 'object', 'properties' => array( 'limit' => array( 'type' => 'integer', 'description' => 'Up to 300, default 100' ) ) ),
+			),
+			array(
 				'name'        => 'shop_status',
 				'write'       => false,
 				'description' => 'Whether prints can actually be bought: WooCommerce "coming soon" mode, which payment methods are switched on, the delivery zones and rates, and the print prices.',
@@ -219,6 +239,10 @@ class WBC_Tools {
 				return self::update_content( $args );
 			case 'shop_status':
 				return self::shop();
+			case 'search_performance':
+				return self::search( $args );
+			case 'not_found_log':
+				return self::not_found( $args );
 		}
 		return array( 'error' => 'Unknown tool.' );
 	}
@@ -553,6 +577,84 @@ class WBC_Tools {
 		}
 		$now = get_post( $id );
 		return array( 'ok' => true, 'id' => $id, 'title' => $now->post_title, 'status' => $now->post_status, 'url' => get_permalink( $now ) );
+	}
+
+	/**
+	 * A Rank Math table and its columns, or null when it does not exist.
+	 *
+	 * @param string $name Table name without the prefix.
+	 * @return array|null table, columns
+	 */
+	private static function table( $name ) {
+		global $wpdb;
+		$table = $wpdb->prefix . $name;
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+			return null;
+		}
+		return array( $table, (array) $wpdb->get_col( "DESCRIBE `{$table}`", 0 ) ); // phpcs:ignore
+	}
+
+	private static function search( $args ) {
+		global $wpdb;
+		$found = self::table( 'rank_math_analytics_gsc' );
+		if ( ! $found ) {
+			return array( 'error' => 'Rank Math has no Search Console data table. Turn on the Analytics module in Rank Math and connect it to Search Console.' );
+		}
+		list( $table, $columns ) = $found;
+		$by = ( isset( $args['by'] ) && 'page' === $args['by'] ) ? 'page' : 'query';
+		foreach ( array( $by, 'clicks', 'impressions', 'position', 'created' ) as $needed ) {
+			if ( ! in_array( $needed, $columns, true ) ) {
+				return array( 'error' => 'The Search Console table is not laid out as expected.', 'columns' => $columns );
+			}
+		}
+		$days  = max( 1, min( 480, isset( $args['days'] ) ? (int) $args['days'] : 28 ) );
+		$limit = max( 1, min( 200, isset( $args['limit'] ) ? (int) $args['limit'] : 50 ) );
+		$since = gmdate( 'Y-m-d', time() - $days * DAY_IN_SECONDS );
+		$like  = isset( $args['contains'] ) && '' !== $args['contains'] ? '%' . $wpdb->esc_like( (string) $args['contains'] ) . '%' : '%';
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT `{$by}` AS item, SUM(clicks) AS clicks, SUM(impressions) AS impressions, ROUND(AVG(position),1) AS position
+				 FROM `{$table}` WHERE created >= %s AND `{$by}` LIKE %s
+				 GROUP BY `{$by}` ORDER BY clicks DESC, impressions DESC LIMIT %d",
+				$since,
+				$like,
+				$limit
+			),
+			ARRAY_A
+		);
+		$total = $wpdb->get_row( $wpdb->prepare( "SELECT SUM(clicks) AS clicks, SUM(impressions) AS impressions, MIN(created) AS first_day, MAX(created) AS last_day, COUNT(*) AS n FROM `{$table}` WHERE created >= %s", $since ), ARRAY_A );
+		// phpcs:enable
+		if ( ! $total || ! (int) $total['n'] ) {
+			return array( 'rows' => array(), 'note' => 'No Search Console data has been collected yet for this period. Rank Math fetches it in the background after it is connected, which can take a day or two.' );
+		}
+		return array(
+			'period' => 'last ' . $days . ' days',
+			'data'   => substr( (string) $total['first_day'], 0, 10 ) . ' to ' . substr( (string) $total['last_day'], 0, 10 ),
+			'clicks' => (int) $total['clicks'],
+			'impressions' => (int) $total['impressions'],
+			'by'     => $by,
+			'rows'   => $rows,
+		);
+	}
+
+	private static function not_found( $args ) {
+		global $wpdb;
+		$found = self::table( 'rank_math_404_logs' );
+		if ( ! $found ) {
+			return array( 'error' => 'Rank Math is not keeping a 404 log. Turn on the 404 Monitor module in Rank Math.' );
+		}
+		list( $table, $columns ) = $found;
+		if ( ! in_array( 'uri', $columns, true ) ) {
+			return array( 'error' => 'The 404 log is not laid out as expected.', 'columns' => $columns );
+		}
+		$limit = max( 1, min( 300, isset( $args['limit'] ) ? (int) $args['limit'] : 100 ) );
+		$hits  = in_array( 'times_accessed', $columns, true ) ? 'SUM(times_accessed)' : 'COUNT(*)';
+		$when  = in_array( 'accessed', $columns, true ) ? 'MAX(accessed)' : "''";
+		$from  = in_array( 'referer', $columns, true ) ? 'MAX(referer)' : "''";
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT uri, {$hits} AS hits, {$when} AS last_seen, {$from} AS came_from FROM `{$table}` GROUP BY uri ORDER BY hits DESC LIMIT %d", $limit ), ARRAY_A );
+		return array( 'rows' => $rows, 'note' => $rows ? '' : 'The log is empty so far.' );
 	}
 
 	private static function shop() {
