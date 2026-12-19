@@ -166,6 +166,7 @@ class WBC_Deploy {
 				}
 			}
 			if ( ! $changed ) {
+				update_option( 'wbc_live_commit', $sha, false );
 				return array( 'ok' => true, 'changed' => array(), 'message' => 'Already up to date.', 'versions' => self::versions() );
 			}
 

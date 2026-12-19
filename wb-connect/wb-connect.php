@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       WB Connect
  * Description:       Lets code pushed to GitHub go live on this site (theme and plugins, with a backup and an automatic undo if the site breaks), and gives the Claude app a private connector to look at the site.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires PHP:      7.4
  * Author:            Wesley Brown
  * Text Domain:       wb-connect
@@ -10,7 +10,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WBC_VERSION', '1.0.0' );
+define( 'WBC_VERSION', '1.0.1' );
 define( 'WBC_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once WBC_DIR . 'includes/class-wbc-deploy.php';
