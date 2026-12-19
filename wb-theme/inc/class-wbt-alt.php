@@ -12,6 +12,7 @@ class WBT_Alt {
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ), 30 );
 		add_action( 'wp_ajax_wbt_alt_next', array( __CLASS__, 'ajax_next' ) );
+		add_action( 'wp_ajax_wbt_alt_ids', array( __CLASS__, 'ajax_ids' ) );
 		add_action( 'wp_ajax_wbt_alt_save', array( __CLASS__, 'ajax_save' ) );
 	}
 
@@ -49,6 +50,34 @@ class WBT_Alt {
 		return array( array_map( 'intval', $query->posts ), (int) $query->found_posts );
 	}
 
+	/**
+	 * Where a photograph is from, read out of a title or file name such as
+	 * "Browning_Barracks_Aldershot_Abandoned_Military_Urbex_36 copy". Camera
+	 * names like IMG_1234 give nothing.
+	 *
+	 * @param int $id Attachment.
+	 * @return string
+	 */
+	public static function hint( $id ) {
+		foreach ( array( get_the_title( $id ), pathinfo( (string) get_attached_file( $id ), PATHINFO_FILENAME ) ) as $text ) {
+			$text = preg_replace( '/-scaled$|copy|urbex/i', ' ', (string) $text );
+			$text = preg_replace( '/[_\-|]+/', ' ', $text );
+			$text = preg_replace( '/\b[a-z]{0,4}\d+[a-z]*\b|\b(img|dsc|dscf|dscn|pxl|wes|wb|hdr|default|stack|edit|final|watermarked)\b/i', ' ', $text );
+			$text = trim( preg_replace( '/\s+/', ' ', $text ) );
+			if ( strlen( $text ) >= 6 && preg_match( '/[a-z]{4,}/i', $text ) ) {
+				return $text;
+			}
+		}
+		return '';
+	}
+
+	/** Every photograph still waiting, for the page to work through. */
+	public static function ajax_ids() {
+		self::guard();
+		list( $ids, $left ) = self::missing( 3000 );
+		wp_send_json_success( array( 'ids' => $ids, 'left' => $left ) );
+	}
+
 	private static function guard() {
 		check_ajax_referer( 'wbt_alt', 'nonce' );
 		if ( ! current_user_can( 'upload_files' ) ) {
@@ -59,12 +88,13 @@ class WBT_Alt {
 	/** Describe the next photograph and save its alt text. */
 	public static function ajax_next() {
 		self::guard();
-		list( $ids, $left ) = self::missing( 1 );
-		if ( ! $ids ) {
-			wp_send_json_success( array( 'done' => true, 'left' => 0 ) );
+		// The page hands out the photographs, several at a time.
+		$id = isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0;
+		if ( ! $id || ! wp_attachment_is_image( $id ) ) {
+			wp_send_json_success( array( 'id' => $id, 'skipped' => __( 'Not a photograph.', 'wb-gallery' ) ) );
 		}
-		$id    = $ids[0];
-		$path  = get_attached_file( $id );
+		$have = trim( (string) get_post_meta( $id, '_wp_attachment_image_alt', true ) );
+		$path = get_attached_file( $id );
 		$title = function_exists( 'wbg_nice_title' ) ? wbg_nice_title( $id ) : '';
 		$thumb = wp_get_attachment_image_url( $id, 'thumbnail' );
 		$row   = array(
@@ -72,11 +102,13 @@ class WBT_Alt {
 			'thumb' => $thumb ? $thumb : '',
 			'title' => get_the_title( $id ),
 			'edit'  => get_edit_post_link( $id, 'raw' ),
-			'left'  => max( 0, $left - 1 ),
 		);
+		if ( '' !== $have ) {
+			wp_send_json_success( $row + array( 'alt' => $have ) );
+		}
 
 		$result = ( $path && is_file( $path ) )
-			? WBT_Quickpost::describe( $path, '', '', $title )
+			? WBT_Quickpost::describe( $path, '' === $title ? self::hint( $id ) : '', '', $title )
 			: new WP_Error( 'wbt_alt', __( 'The file is missing.', 'wb-gallery' ) );
 
 		if ( is_wp_error( $result ) || empty( $result['alt'] ) ) {
@@ -120,7 +152,7 @@ class WBT_Alt {
 				<button type="button" class="button" id="wbt-alt-stop" hidden><?php esc_html_e( 'Stop', 'wb-gallery' ); ?></button>
 				<span id="wbt-alt-say" style="margin-left:10px"></span>
 			</p>
-			<p class="description"><?php esc_html_e( 'Keep this page open while it runs. It uses your OpenAI key, one request per photograph, and you can stop and carry on later.', 'wb-gallery' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Keep this page open while it runs. Six photographs are worked on at a time. It uses your OpenAI key, one request per photograph, and you can stop and carry on later.', 'wb-gallery' ); ?></p>
 			<table class="widefat striped" style="max-width:1000px;margin-top:16px" hidden id="wbt-alt-table">
 				<thead><tr><th style="width:90px"></th><th><?php esc_html_e( 'Photograph', 'wb-gallery' ); ?></th><th><?php esc_html_e( 'Alt text', 'wb-gallery' ); ?></th></tr></thead>
 				<tbody id="wbt-alt-list"></tbody>
@@ -188,31 +220,64 @@ class WBT_Alt {
 				say.textContent = text;
 			}
 
-			function next() {
-				if (!running) { finish('Stopped after ' + done + '.'); return; }
-				post({ action: 'wbt_alt_next' }).then(function (reply) {
+			var queue = [];
+			var active = 0;
+			var failed = '';
+			var WORKERS = 6;
+
+			function ended() {
+				if (active > 0) { return; }
+				if (failed) { finish(failed + ' ' + done + ' written. Press the button to carry on.'); return; }
+				if (!queue.length && running) { left.textContent = '0'; finish('All done: ' + done + ' written.'); go.disabled = true; return; }
+				finish('Stopped after ' + done + '.');
+			}
+
+			// One photograph, tried twice before the whole run is halted.
+			function one(id, again) {
+				return post({ action: 'wbt_alt_next', id: id }).then(function (reply) {
 					if (!reply || !reply.success) {
-						finish((reply && reply.data && reply.data.message) ? reply.data.message : 'Something went wrong. Try again.');
-						return;
+						throw new Error((reply && reply.data && reply.data.message) ? reply.data.message : 'Something went wrong.');
 					}
-					if (reply.data.done) { left.textContent = '0'; finish('All done.'); go.disabled = true; return; }
+					return reply.data;
+				}).catch(function (error) {
+					if (again) { throw error; }
+					return new Promise(function (resolve) { setTimeout(resolve, 5000); }).then(function () { return one(id, true); });
+				});
+			}
+
+			function worker() {
+				if (!running || failed || !queue.length) { ended(); return; }
+				var id = queue.shift();
+				active++;
+				one(id, false).then(function (item) {
 					done++;
-					left.textContent = reply.data.left.toLocaleString();
+					left.textContent = (queue.length + active - 1).toLocaleString();
 					say.textContent = done + ' written so far…';
-					row(reply.data);
-					next();
-				}).catch(function () { finish('The connection dropped after ' + done + '. Press the button to carry on.'); });
+					row(item);
+				}).catch(function (error) {
+					failed = error.message || 'The connection dropped.';
+					queue.unshift(id);
+				}).then(function () {
+					active--;
+					worker();
+				});
 			}
 
 			go.addEventListener('click', function () {
 				running = true;
+				failed = '';
 				go.disabled = true;
 				stop.hidden = false;
 				table.hidden = false;
-				say.textContent = 'Starting…';
-				next();
+				say.textContent = 'Finding the photographs…';
+				post({ action: 'wbt_alt_ids' }).then(function (reply) {
+					queue = (reply && reply.success) ? reply.data.ids : [];
+					if (!queue.length) { finish('Nothing left to write.'); return; }
+					left.textContent = queue.length.toLocaleString();
+					for (var i = 0; i < WORKERS; i++) { worker(); }
+				}).catch(function () { finish('Could not get the list. Try again.'); });
 			});
-			stop.addEventListener('click', function () { running = false; say.textContent = 'Stopping after this one…'; });
+			stop.addEventListener('click', function () { running = false; say.textContent = 'Finishing the ones in progress…'; });
 		})();
 		</script>
 		<?php
