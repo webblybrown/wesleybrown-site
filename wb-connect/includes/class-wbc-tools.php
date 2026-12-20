@@ -598,7 +598,17 @@ class WBC_Tools {
 		global $wpdb;
 		$found = self::table( 'rank_math_analytics_gsc' );
 		if ( ! $found ) {
-			return array( 'error' => 'Rank Math has no Search Console data table. Turn on the Analytics module in Rank Math and connect it to Search Console.' );
+			// Say how far the setup has got, without showing any credentials.
+			$modules = (array) get_option( 'rank_math_modules', array() );
+			$profile = (array) get_option( 'rank_math_google_analytic_profile', array() );
+			$tokens  = get_option( 'rank_math_google_oauth_tokens', array() );
+			return array(
+				'error'               => 'Rank Math has not started collecting Search Console data yet.',
+				'analytics_module_on' => in_array( 'analytics', $modules, true ),
+				'google_connected'    => ! empty( $tokens ),
+				'property_chosen'     => isset( $profile['profile'] ) ? (string) $profile['profile'] : '',
+				'tables'              => (array) $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix . 'rank_math_analytics' ) . '%' ) ),
+			);
 		}
 		list( $table, $columns ) = $found;
 		$by = ( isset( $args['by'] ) && 'page' === $args['by'] ) ? 'page' : 'query';

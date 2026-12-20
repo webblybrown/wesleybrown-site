@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       WB Connect
  * Description:       Puts the code on GitHub live on this site (theme and plugins, with a backup and an automatic undo if the site breaks), and gives the Claude app a private connector to look at the site.
- * Version:           1.2.0
+ * Version:           1.2.1
  * Requires PHP:      7.4
  * Author:            Wesley Brown
  * Text Domain:       wb-connect
@@ -10,7 +10,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WBC_VERSION', '1.2.0' );
+define( 'WBC_VERSION', '1.2.1' );
 define( 'WBC_DIR', plugin_dir_path( __FILE__ ) );
 if ( ! defined( 'WBC_REPO' ) ) {
 	define( 'WBC_REPO', 'webblybrown/wesleybrown-site' );
