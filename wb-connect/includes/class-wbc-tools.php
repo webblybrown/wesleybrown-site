@@ -111,6 +111,12 @@ class WBC_Tools {
 				),
 			),
 			array(
+				'name'        => 'social_write_posts',
+				'write'       => true,
+				'description' => 'Write the draft text for planned social posts that have none yet (up to 6 a call). Every post stays "needs approval": this cannot approve or send anything. Returns what was written for each day, or why it could not be (for example the place is not known).',
+				'input'       => array( 'type' => 'object', 'properties' => array( 'limit' => array( 'type' => 'integer', 'description' => 'Up to 6, default 4' ) ) ),
+			),
+			array(
 				'name'        => 'shop_status',
 				'write'       => false,
 				'description' => 'Whether prints can actually be bought: WooCommerce "coming soon" mode, which payment methods are switched on, the delivery zones and rates, and the print prices.',
@@ -265,6 +271,8 @@ class WBC_Tools {
 				return self::update_content( $args );
 			case 'shop_status':
 				return self::shop();
+			case 'social_write_posts':
+				return self::social_write( $args );
 			case 'media_cleanup':
 				return self::media_cleanup( $args );
 			case 'media_audit':
@@ -530,6 +538,10 @@ class WBC_Tools {
 			$out = array();
 			foreach ( (array) $rows as $row ) {
 				$row = (array) $row;
+				if ( ! empty( $row['attachment_id'] ) ) {
+					$row['photo']      = get_the_title( (int) $row['attachment_id'] );
+					$row['needs_info'] = (string) get_post_meta( (int) $row['attachment_id'], '_dss_needs_info', true );
+				}
 				$out[] = self::scrub( $row );
 			}
 			return $out;
@@ -886,6 +898,28 @@ class WBC_Tools {
 			'url'             => wp_get_attachment_url( $id ),
 			'backup_sizes'    => array_keys( (array) get_post_meta( $id, '_wp_attachment_backup_sizes', true ) ),
 		);
+	}
+
+	private static function social_write( $args ) {
+		if ( ! class_exists( 'DSS_Queue' ) || ! class_exists( 'DSS_AI' ) ) {
+			return array( 'error' => 'Daily Social Share is not active.' );
+		}
+		$limit = max( 1, min( 6, isset( $args['limit'] ) ? (int) $args['limit'] : 4 ) );
+		$stop  = time() + 45;
+		$out   = array();
+		foreach ( DSS_Queue::needing_caption( $limit ) as $row ) {
+			$result = DSS_AI::write_for_row( $row );
+			$out[]  = array(
+				'date'   => $row->share_date,
+				'photo'  => get_the_title( (int) $row->attachment_id ),
+				'id'     => (int) $row->attachment_id,
+				'result' => is_wp_error( $result ) ? 'NOT WRITTEN: ' . $result->get_error_message() : $result,
+			);
+			if ( ( is_wp_error( $result ) && 'dss_needs_info' !== $result->get_error_code() ) || time() > $stop ) {
+				break;
+			}
+		}
+		return array( 'written' => $out, 'still_waiting' => count( DSS_Queue::needing_caption( 60 ) ) );
 	}
 
 	private static function shop() {
