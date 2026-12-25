@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Daily Social Share
  * Description:       Shares one approved image a day from the media library to Facebook and Instagram, with AI-written captions, a 30-day schedule you can edit and reorder, and a weekly reminder email.
- * Version:           1.9.1
+ * Version:           2.0.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * License:           GPL-2.0-or-later
@@ -11,7 +11,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'DSS_VERSION', '1.9.1' );
+define( 'DSS_VERSION', '2.0.0' );
 define( 'DSS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DSS_URL', plugin_dir_url( __FILE__ ) );
 define( 'DSS_META_SHARE', '_dss_share' );
@@ -138,6 +138,19 @@ function dss_upgrade( $from ) {
 
 	// Posts already on the schedule get the links too.
 	DSS_Queue::apply_footer( '', $settings['footer'] );
+
+	if ( $from && version_compare( $from, '2.0.0', '<' ) ) {
+		// Posts are now about the place (location, date, country, history),
+		// so every planned post is thrown away and written again, from the
+		// whole catalogue. Film-stock titles are no longer offered.
+		DSS_Queue::follow_removed_copies();
+		foreach ( DSS_Queue::shareable_ids() as $id ) {
+			if ( get_post_meta( $id, '_dss_auto_done', true ) && ! DSS_Media::is_good( $id ) ) {
+				delete_post_meta( $id, DSS_META_SHARE );
+			}
+		}
+		DSS_Queue::rebuild();
+	}
 }
 
 /**

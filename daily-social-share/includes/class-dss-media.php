@@ -53,6 +53,11 @@ class DSS_Media {
 		if ( preg_match( '/_|^(default|untitled)$|wesleybrown|watermark|\.co\.uk|\b(copy|hdr|stack|edit)\b|^(img|dsc|dscf|dscn|pxl|cnv|wes|wb)[\s_-]?\d/i', $title ) ) {
 			return false;
 		}
+		// A film stock and camera ("Kodak T-Max 400 / Nikon F100") says what it
+		// was shot on, not where: there is nothing to write a post about.
+		if ( preg_match( '/\b(kodak|ilford|agfa|agfaphoto|fuji|fujifilm|portra|ektar|cinestill|lomography|t-max|tri-x|hp5|delta)\b/i', $title ) && preg_match( '/\b(nikon|pentax|canon|olympus|leica|minolta|f100|poundland|iso)\b|\d{3,4}/i', $title ) ) {
+			return false;
+		}
 		// A long run of digits is a camera's numbering; a year is fine.
 		if ( preg_match( '/\d{5,}/', $title ) || ( preg_match( '/\d{4}/', $title ) && ! preg_match( '/\b(19|20)\d{2}\b/', $title ) && ! preg_match( '/\b(1600|3200|6400)\b/', $title ) ) ) {
 			return false;

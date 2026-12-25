@@ -13,6 +13,7 @@ class DSS_Cron {
 	 */
 	public static function init() {
 		add_action( DSS_CRON_HOOK, array( __CLASS__, 'run' ) );
+		add_action( 'dss_captions_burst', array( __CLASS__, 'burst' ) );
 		add_action( 'init', array( __CLASS__, 'schedule' ) );
 	}
 
@@ -76,13 +77,41 @@ class DSS_Cron {
 	/**
 	 * Write captions for newly proposed posts (a few per run).
 	 */
+	/**
+	 * After the schedule is rebuilt: write the posts a few at a time, a
+	 * minute apart, until every day has one (or is flagged as needing a
+	 * location).
+	 */
+	public static function burst() {
+		$settings = dss_get_settings();
+		if ( '' === $settings['openai_key'] || get_transient( 'dss_burst_lock' ) ) {
+			return;
+		}
+		set_transient( 'dss_burst_lock', 1, 2 * MINUTE_IN_SECONDS );
+		$stop = time() + 40;
+		foreach ( DSS_Queue::needing_caption( 8 ) as $row ) {
+			$result = DSS_AI::write_for_row( $row );
+			if ( is_wp_error( $result ) && 'dss_needs_info' !== $result->get_error_code() ) {
+				break; // the AI is unavailable: the hourly run carries on later
+			}
+			if ( time() > $stop ) {
+				break;
+			}
+		}
+		delete_transient( 'dss_burst_lock' );
+		if ( DSS_Queue::needing_caption( 1 ) && ! wp_next_scheduled( 'dss_captions_burst' ) ) {
+			wp_schedule_single_event( time() + 45, 'dss_captions_burst' );
+		}
+	}
+
 	private static function write_captions() {
 		$settings = dss_get_settings();
 		if ( '' === $settings['openai_key'] ) {
 			return;
 		}
 		foreach ( DSS_Queue::needing_caption( 3 ) as $row ) {
-			if ( is_wp_error( DSS_AI::write_for_row( $row ) ) ) {
+			$result = DSS_AI::write_for_row( $row );
+			if ( is_wp_error( $result ) && 'dss_needs_info' !== $result->get_error_code() ) {
 				break;
 			}
 		}

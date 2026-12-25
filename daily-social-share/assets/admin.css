@@ -228,3 +228,7 @@
 .dss-recent li { display: flex; gap: 14px; align-items: center; margin: 0 0 10px; padding: 10px; background: #fff; border: 1px solid #c3c4c7; border-radius: 4px; }
 .dss-recent img { width: 72px; height: 72px; border-radius: 3px; object-fit: cover; }
 .dss-recent .dss-own-share { margin-top: 8px; }
+
+/* A day with no post because the place is not known: impossible to miss. */
+.dss-card.needs-info { border-left: 6px solid #d63638; background: #fcf0f1; }
+.dss-card.needs-info .dss-warning:first-of-type { font-weight: 600; color: #8a1f21; }

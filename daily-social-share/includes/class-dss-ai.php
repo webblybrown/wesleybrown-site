@@ -17,6 +17,9 @@ class DSS_AI {
 	public static function write_for_row( $row ) {
 		$caption = self::generate( (int) $row->attachment_id );
 		if ( is_wp_error( $caption ) ) {
+			if ( 'dss_needs_info' === $caption->get_error_code() ) {
+				DSS_Queue::update( $row->id, array( 'caption' => '', 'status' => 'draft', 'error_message' => '' ) );
+			}
 			return $caption;
 		}
 		DSS_Queue::update(
@@ -48,31 +51,31 @@ class DSS_AI {
 		}
 
 		$title      = trim( $post->post_title );
-		$title_mode = ( '' === $title || self::title_is_filename( $attachment_id ) ) ? 'ignore' : $settings['title_mode'];
+		$title_mode = ( '' === $title || self::title_is_filename( $attachment_id ) ) ? 'ignore' : 'subject';
 		$count      = max( 0, min( 30, (int) $settings['hashtag_count'] ) );
 
 		$system = self::system_prompt( $settings, $title_mode, $count );
 		$user   = self::image_details( $post, $title_mode );
 
-		$image_url = $settings['use_vision'] ? wp_get_attachment_image_url( $attachment_id, 'large' ) : '';
-
-		$result = self::request( $settings, $system, $user, $image_url );
-		if ( is_wp_error( $result ) && $image_url ) {
-			// The image may not be reachable from outside (e.g. a staging site): retry on the text alone.
-			$result = self::request( $settings, $system, $user, '' );
-		}
+		// The post is about the place, so it is written from what is known
+		// about the photograph, not from looking at it.
+		$result = self::request( $settings, $system, $user, '' );
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
 
-		$text = isset( $result['caption'] ) && is_string( $result['caption'] ) ? trim( $result['caption'] ) : '';
-		if ( '' === $text ) {
-			return new WP_Error( 'dss_ai', __( 'OpenAI returned an empty post. Try again.', 'daily-social-share' ) );
+		$text  = isset( $result['caption'] ) && is_string( $result['caption'] ) ? trim( $result['caption'] ) : '';
+		$place = isset( $result['location'] ) && is_string( $result['location'] ) ? trim( $result['location'] ) : '';
+		$known = ! ( isset( $result['known'] ) && false === $result['known'] );
+		if ( ! $known || '' === $place || '' === $text ) {
+			$missing = isset( $result['missing'] ) && is_string( $result['missing'] ) && '' !== trim( $result['missing'] ) ? trim( $result['missing'] ) : __( 'the name of the place and where it is', 'daily-social-share' );
+			update_post_meta( $attachment_id, '_dss_needs_info', sanitize_text_field( $missing ) );
+			return new WP_Error( 'dss_needs_info', sprintf( /* translators: %s: what is missing */ __( 'No post was written because the place is not known. Needed: %s. Add it to the image title or description, then press Rewrite.', 'daily-social-share' ), $missing ) );
 		}
+		delete_post_meta( $attachment_id, '_dss_needs_info' );
 
-		if ( 'first_line' === $title_mode ) {
-			$text = $title . "\n\n" . $text;
-		}
+		// No emoji, whatever the model does.
+		$text = trim( preg_replace( '/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}\x{200D}\x{1F1E6}-\x{1F1FF}]/u', '', $text ) );
 
 		$tags = array();
 		if ( $count > 0 && ! empty( $result['hashtags'] ) && is_array( $result['hashtags'] ) ) {
@@ -126,31 +129,24 @@ class DSS_AI {
 	private static function system_prompt( $settings, $title_mode, $count ) {
 		$lines   = array();
 		$lines[] = sprintf(
-			'You are writing as the photographer behind "%s" (%s), in his own voice, in the first person. He photographs abandoned buildings, travel and landscapes, and he is posting one of his own photographs. Write the post to go with the supplied image. The same text is used on both Facebook and Instagram.',
+			'You write the text for a photographer\'s social media posts ("%s", %s). He photographs abandoned buildings (urban exploration), travel and landscapes. Each post goes with one of his photographs and is used on both Facebook and Instagram. You are given what the website knows about the photograph. You are not shown the photograph and you never describe what it looks like.',
 			wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
 			home_url()
 		);
-
-		if ( 'subject' === $title_mode ) {
-			$lines[] = 'The image title is the subject of the post. Build the post around it and include the title in the text (you may adjust capitalisation so it reads naturally). Do not contradict it or swap it for a different subject.';
-		} elseif ( 'first_line' === $title_mode ) {
-			$lines[] = 'The image title will be added automatically as the first line of the post. Write the text that follows it, about that title. Do not repeat the title word for word.';
-		}
-
-		$lines[] = 'Write it the way a person types a caption on their phone: plain, relaxed British English, one to three short sentences, roughly 15 to 45 words. Say what and where it is, then add one thing a person would actually say about it: what caught his eye, what the place was like, or a plain fact from the details given. Sentence fragments are fine.';
-		$lines[] = 'Do not describe the picture back to the reader as a list of what is in it; they can see it. Do not sound like an advert, a travel brochure or a poem.';
-		$lines[] = 'Never use these: "step into", "discover", "explore the", "captures", "showcases", "nestled", "timeless", "stunning", "breathtaking", "captivating", "hauntingly", "whispers", "echoes of", "a testament to", "hidden gem", "frozen in time", "stands as", "where ... meets ...", "tells a story". No rhetorical questions, no calls to action ("check out", "link in bio", "what do you think?"), no exclamation marks, and no emoji unless one really fits (never more than one).';
-		$lines[] = 'Vary how posts open. Do not start with "A", "An", "The" followed by a description of the scene, and do not start with "Here is" or "This is".';
-		$lines[] = 'No hashtags inside the post text.';
-		$lines[] = 'Only state facts given in the image details or clearly visible in the image. Never invent names, places, dates, feelings about a visit, prices or offers. If the details give no story, keep it short and factual rather than making one up. A watermark or website address on the photograph is not a place name.';
+		$lines[] = 'The post is about the PLACE, not the picture. Work out from the details: the name of the location, the town or region, the country, and when the photograph was taken.';
+		$lines[] = 'Write the post like this. First line: the location, then the town or region if known, then the country, separated by commas, ending with a full stop; then the month and year (or just the year) if known, ending with a full stop. Example: "Broadmoor Hospital, Crowthorne, England. March 2026." Then a blank line. Then two to four plain sentences of history or background about the place: what it is or was, when it was built or opened, who used it, what happened to it, when it closed, and what state it is in or what is planned for it. For an abandoned place its closure, decay and redevelopment are exactly the history wanted. For a travel or landscape location give the facts a well-informed guide would: what it is, how old, why it matters.';
+		$lines[] = 'Where the facts come from: first, the details and the blog post extract supplied (use his own account where there is one). Second, for a specific named place that is well documented, you may add history you are confident is correct. If you are not sure of a date or a fact, leave it out. Never guess. Never invent a name, date, architect, owner or event.';
+		$lines[] = 'Style: plain British English, the way a knowledgeable person writes a caption. No description of the photograph (no colours, light, mood, "peeling paint", "empty corridor"). No emoji at all. No exclamation marks, no questions, no calls to action, no hashtags inside the text. Do not use: "step into", "discover", "explore", "nestled", "timeless", "stunning", "breathtaking", "haunting", "echoes", "whispers", "testament", "hidden gem", "frozen in time", "stands as", "once-grand", "bygone". 40 to 90 words in all.';
+		$lines[] = 'A film stock or camera name (for example "Kodak T-Max 400 / Nikon F100") is not a location. A website address or watermark is not a location. A generic description ("abandoned church", "waterfall", "mountain road") with no name is not enough to say where it is.';
+		$lines[] = 'If you cannot name the specific location from the details, do not write a post: reply with "known": false and say in "missing" what you would need (for example "the name of the church and where it is").';
 		$lines[] = sprintf( 'Write in the language of this locale: %s.', get_bloginfo( 'language' ) );
 
 		if ( '' !== trim( $settings['brand_voice'] ) ) {
-			$lines[] = 'House style from the site owner (follow this): ' . trim( $settings['brand_voice'] );
+			$lines[] = 'House style from the site owner (follow this unless it conflicts with the rules above): ' . trim( $settings['brand_voice'] );
 		}
 
 		$lines[] = sprintf(
-			'Reply with JSON only, in this shape: {"caption": "the post text", "hashtags": ["tag", "tag"]}. Give exactly %d hashtags, most relevant first, without the # sign and without spaces.',
+			'Reply with JSON only, in this shape: {"known": true, "location": "name of the place", "country": "country", "when": "Month Year or Year or empty", "caption": "the whole post text as described", "missing": "", "hashtags": ["tag", "tag"]}. Give exactly %d hashtags about the place and the kind of photography, most relevant first, without the # sign and without spaces.',
 			$count
 		);
 
@@ -169,6 +165,10 @@ class DSS_AI {
 
 		if ( 'ignore' !== $title_mode ) {
 			$details[] = 'Image title: ' . trim( $post->post_title );
+		}
+		$name = preg_replace( '/-scaled$/', '', pathinfo( (string) get_attached_file( $post->ID ), PATHINFO_FILENAME ) );
+		if ( '' !== $name && ! preg_match( '/^(watermarked|img|dsc|wb_|wes\d)/i', $name ) ) {
+			$details[] = 'File name (often holds the place): ' . str_replace( array( '-', '_' ), ' ', $name );
 		}
 
 		$alt = trim( (string) get_post_meta( $post->ID, '_wp_attachment_image_alt', true ) );
@@ -214,6 +214,10 @@ class DSS_AI {
 				continue;
 			}
 			$details[] = 'From his blog post: "' . wp_strip_all_tags( $story->post_title ) . '"';
+			$words = trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( strip_shortcodes( preg_replace( '/<(figure|script|style)\b.*?<\/\1>/is', ' ', $story->post_content ) ) ) ) );
+			if ( '' !== $words ) {
+				$details[] = 'Extract from that blog post (his own account; use its facts): ' . mb_substr( $words, 0, 3000 );
+			}
 			$about     = trim( (string) get_post_meta( $story->ID, 'rank_math_description', true ) );
 			$about     = '' !== $about ? $about : trim( wp_strip_all_tags( $story->post_excerpt ) );
 			if ( '' !== $about ) {
@@ -223,7 +227,7 @@ class DSS_AI {
 		}
 		$taken = wp_get_attachment_metadata( $post->ID );
 		if ( is_array( $taken ) && ! empty( $taken['image_meta']['created_timestamp'] ) ) {
-			$details[] = 'Taken in ' . gmdate( 'F Y', (int) $taken['image_meta']['created_timestamp'] ) . ' (mention when only if it adds something).';
+			$details[] = 'The camera recorded this photograph in ' . gmdate( 'F Y', (int) $taken['image_meta']['created_timestamp'] ) . '. If the blog post gives a date of visit, prefer that.';
 		}
 
 		if ( empty( $details ) ) {

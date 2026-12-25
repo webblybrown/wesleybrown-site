@@ -216,6 +216,10 @@ class DSS_Queue {
 		if ( empty( $ids ) ) {
 			return 0;
 		}
+		// Photographs that have never been used are all equally due: take
+		// them in no particular order, so the days draw on the whole
+		// catalogue and not one upload after the next.
+		shuffle( $ids );
 
 		$table = self::table();
 		$today = dss_today();
@@ -393,11 +397,46 @@ class DSS_Queue {
 		global $wpdb;
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM ' . self::table() . " WHERE share_date >= %s AND status = 'draft' AND caption = '' ORDER BY share_date ASC LIMIT %d",
+				'SELECT q.* FROM ' . self::table() . " q LEFT JOIN {$wpdb->postmeta} n ON n.post_id = q.attachment_id AND n.meta_key = '_dss_needs_info' WHERE q.share_date >= %s AND q.status = 'draft' AND q.caption = '' AND n.meta_id IS NULL ORDER BY q.share_date ASC LIMIT %d",
 				dss_today(),
 				$limit
 			)
 		);
+	}
+
+	/**
+	 * Throw away every planned post that has not gone out (approved ones
+	 * too) and plan the days again from the whole catalogue. Everything
+	 * comes back as "needs approval".
+	 *
+	 * @return int Days planned.
+	 */
+	public static function rebuild() {
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::table() . ' WHERE share_date >= %s AND status IN (' . self::EDITABLE . ')', dss_today() ) );
+		$wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_key = '_dss_needs_info'" );
+		$made = self::fill();
+		if ( ! wp_next_scheduled( 'dss_captions_burst' ) ) {
+			wp_schedule_single_event( time() + 5, 'dss_captions_burst' );
+		}
+		return $made;
+	}
+
+	/**
+	 * Posts for photographs that were removed as repeat copies are handed to
+	 * the copy that was kept, so the rotation still knows it has been used.
+	 */
+	public static function follow_removed_copies() {
+		global $wpdb;
+		$list = WP_CONTENT_DIR . '/wbt-removed-copies/list.csv';
+		if ( ! is_readable( $list ) ) {
+			return;
+		}
+		foreach ( file( $list, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES ) as $line ) {
+			if ( preg_match( '/^(\d+),.*,kept:(\d+),/', $line, $m ) ) {
+				$wpdb->update( self::table(), array( 'attachment_id' => (int) $m[2] ), array( 'attachment_id' => (int) $m[1] ) );
+			}
+		}
 	}
 
 	/**

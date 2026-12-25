@@ -22,6 +22,7 @@ class DSS_Admin {
 		add_action( 'admin_init', array( __CLASS__, 'register_settings' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_action( 'update_option_dss_settings', array( __CLASS__, 'settings_updated' ), 10, 2 );
+		add_action( 'admin_post_dss_rebuild', array( __CLASS__, 'handle_rebuild' ) );
 		add_action( 'add_option_dss_settings', array( __CLASS__, 'settings_added' ), 10, 2 );
 
 		foreach ( array( 'save_caption', 'set_status', 'generate', 'skip', 'set_date', 'reorder', 'post_now', 'approve_all', 'check_connection', 'make_permanent' ) as $action ) {
@@ -289,7 +290,7 @@ class DSS_Admin {
 		$editable = DSS_Queue::is_editable( $row );
 		$id       = (int) $row->attachment_id;
 		$title    = get_the_title( $id );
-		$classes  = 'dss-card status-' . $row->status . ( $editable ? ' is-editable' : '' );
+		$classes  = 'dss-card status-' . $row->status . ( $editable ? ' is-editable' : '' ) . ( $editable && '' !== (string) get_post_meta( $id, '_dss_needs_info', true ) ? ' needs-info' : '' );
 		$needs    = ( $editable && 'draft' === $row->status && '' === $row->caption ) ? '1' : '0';
 		$warnings = $editable ? self::warnings( $id, $settings ) : array();
 		?>
@@ -350,6 +351,17 @@ class DSS_Admin {
 		<?php
 	}
 
+	/** The "Rebuild the whole schedule" button. */
+	public static function handle_rebuild() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Not allowed.', 'daily-social-share' ) );
+		}
+		check_admin_referer( 'dss_rebuild' );
+		DSS_Queue::rebuild();
+		wp_safe_redirect( dss_schedule_url() );
+		exit;
+	}
+
 	/**
 	 * Things Instagram will reject, flagged before the day.
 	 *
@@ -359,6 +371,12 @@ class DSS_Admin {
 	 */
 	private static function warnings( $attachment_id, $settings ) {
 		$warnings = array();
+
+		$missing = (string) get_post_meta( $attachment_id, '_dss_needs_info', true );
+		if ( '' !== $missing ) {
+			/* translators: %s: what is missing */
+			$warnings[] = sprintf( __( 'NEEDS YOU: no post was written because I could not tell where this is. Needed: %s. Use "Edit image" to put the place in the title or description, then press Rewrite. Or swap it for another photograph.', 'daily-social-share' ), $missing );
+		}
 
 		if ( 'ignore' !== $settings['title_mode'] && DSS_AI::title_is_filename( $attachment_id ) ) {
 			$warnings[] = __( 'This image title looks like a file name, so it is left out of the post. Use "Edit image" to give it a proper title, then press Rewrite.', 'daily-social-share' );
@@ -779,6 +797,11 @@ class DSS_Admin {
 					<button class="button"><?php esc_html_e( 'Check for more to tick now', 'daily-social-share' ); ?></button>
 				</form>
 				<a class="button" href="<?php echo esc_url( admin_url( 'upload.php?mode=list&dss_filter=1' ) ); ?>"><?php esc_html_e( 'See them in Media', 'daily-social-share' ); ?></a>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline" onsubmit="return confirm('<?php echo esc_js( __( 'Throw away every planned post that has not gone out, including approved ones, and plan the days again?', 'daily-social-share' ) ); ?>')">
+					<?php wp_nonce_field( 'dss_rebuild' ); ?>
+					<input type="hidden" name="action" value="dss_rebuild" />
+					<button class="button"><?php esc_html_e( 'Rebuild the whole schedule', 'daily-social-share' ); ?></button>
+				</form>
 			</div>
 
 			<form method="post" action="options.php">
