@@ -97,6 +97,20 @@ class WBC_Tools {
 				'input'       => $none,
 			),
 			array(
+				'name'        => 'media_cleanup',
+				'write'       => true,
+				'description' => 'Find and remove repeat copies of the same photograph. action="scan" fingerprints photographs for about 20 seconds (call until left is 0). action="report" lists what would be removed and changes nothing. action="delete" permanently deletes a batch of repeat copies that are not used anywhere (needs confirm="delete"); it cannot be undone, so only after Wesley has seen the report and said yes.',
+				'input'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'action'  => array( 'type' => 'string', 'enum' => array( 'scan', 'report', 'delete' ) ),
+						'limit'   => array( 'type' => 'integer', 'description' => 'delete: how many this call, up to 150 (default 60)' ),
+						'confirm' => array( 'type' => 'string' ),
+					),
+					'required'   => array( 'action' ),
+				),
+			),
+			array(
 				'name'        => 'shop_status',
 				'write'       => false,
 				'description' => 'Whether prints can actually be bought: WooCommerce "coming soon" mode, which payment methods are switched on, the delivery zones and rates, and the print prices.',
@@ -251,6 +265,8 @@ class WBC_Tools {
 				return self::update_content( $args );
 			case 'shop_status':
 				return self::shop();
+			case 'media_cleanup':
+				return self::media_cleanup( $args );
 			case 'media_audit':
 				return self::media_audit();
 			case 'media_files':
@@ -702,6 +718,68 @@ class WBC_Tools {
 			$out[] = array( 'id' => (int) $row->ID, 'title' => $row->post_title, 'file' => $row->file, 'folder_exists' => is_dir( $dir ), 'files_with_that_name' => array_slice( $near, 0, 12 ) );
 		}
 		return array( 'checked' => count( $rows ), 'missing' => count( $out ), 'items' => array_slice( $out, 0, 150 ) );
+	}
+
+	private static function media_cleanup( $args ) {
+		if ( ! class_exists( 'WBT_Copies' ) || ! method_exists( 'WBT_Copies', 'removable' ) ) {
+			return array( 'error' => 'The theme on the site does not have the copies tool yet.' );
+		}
+		$action = isset( $args['action'] ) ? (string) $args['action'] : '';
+		if ( 'scan' === $action ) {
+			return WBT_Copies::scan( 20 );
+		}
+		if ( ! get_option( 'wbt_copies_scanned' ) ) {
+			return array( 'error' => 'Not every photograph has been fingerprinted yet. Run action="scan" until left is 0.' );
+		}
+		if ( 'delete' === $action ) {
+			if ( ! isset( $args['confirm'] ) || 'delete' !== $args['confirm'] ) {
+				return array( 'error' => 'Deleting cannot be undone. Pass confirm="delete" once Wesley has agreed.' );
+			}
+			return WBT_Copies::remove( max( 1, min( 150, isset( $args['limit'] ) ? (int) $args['limit'] : 60 ) ) );
+		}
+		$sets   = WBT_Copies::sets();
+		$plan   = WBT_Copies::removable();
+		$repeat = 0;
+		$sizes  = array();
+		foreach ( $sets as $set ) {
+			$repeat += count( $set ) - 1;
+			$sizes[ count( $set ) ] = 1 + ( isset( $sizes[ count( $set ) ] ) ? $sizes[ count( $set ) ] : 0 );
+		}
+		ksort( $sizes );
+		$bytes  = 0;
+		$scaled = 0;
+		foreach ( array_keys( $plan['copies'] ) as $id ) {
+			$path = get_attached_file( $id );
+			if ( $path && file_exists( $path ) ) {
+				$bytes += (int) filesize( $path );
+			}
+			if ( false !== strpos( (string) $path, '-scaled.' ) ) {
+				$scaled++;
+			}
+		}
+		$show = function ( $id ) {
+			$meta = wp_get_attachment_metadata( $id );
+			return array( 'id' => (int) $id, 'title' => get_the_title( $id ), 'file' => basename( (string) get_attached_file( $id ) ), 'size' => is_array( $meta ) && ! empty( $meta['width'] ) ? $meta['width'] . 'x' . $meta['height'] : '', 'url' => wp_get_attachment_image_url( $id, 'medium' ) );
+		};
+		$examples = array();
+		$step     = max( 1, (int) floor( count( $plan['copies'] ) / 12 ) );
+		$n        = 0;
+		foreach ( $plan['copies'] as $id => $keep ) {
+			if ( 0 === $n++ % $step && count( $examples ) < 12 ) {
+				$examples[] = array( 'delete' => $show( $id ), 'keep' => $show( $keep ) );
+			}
+		}
+		return array(
+			'photographs'               => (int) wp_count_posts( 'attachment' )->inherit,
+			'sets_of_the_same_photo'    => count( $sets ),
+			'sets_by_number_of_copies'  => $sizes,
+			'repeat_copies'             => $repeat,
+			'would_delete'              => count( $plan['copies'] ),
+			'of_which_scaled_files'     => $scaled,
+			'repeats_kept_because_used' => $plan['kept_in_use'],
+			'main_files_mb'             => round( $bytes / 1048576, 1 ),
+			'examples'                  => $examples,
+		);
 	}
 
 	private static function media_audit() {
