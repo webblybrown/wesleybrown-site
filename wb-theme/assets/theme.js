@@ -514,6 +514,7 @@
 		'.wbt-mosaic > .wbt-tile',
 		'.wbt-reports > .wbt-report',
 		'.wbt-post-nav > a',
+		'.wbt-follow',
 		'.wbt-footer-cta',
 		'.wbt-footer-strip > *',
 		'.wbt-footer-main > *',
@@ -521,7 +522,9 @@
 		'.entry-content.is-prose > *'
 	];
 
-	var targets = slice.call(document.querySelectorAll(groups.join(',')));
+	// Anything already marked to be revealed in the page itself is watched
+	// too; otherwise it would stay invisible and leave an empty gap.
+	var targets = slice.call(document.querySelectorAll(groups.join(',') + ',[data-reveal]'));
 
 	var observer = new IntersectionObserver(function (entries) {
 		entries.forEach(function (entry) {
