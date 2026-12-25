@@ -1,5 +1,5 @@
 === Wesley Brown (theme) ===
-Version: 4.5.1
+Version: 4.5.2
 Requires at least: 5.8
 Requires PHP: 7.4
 

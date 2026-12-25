@@ -533,6 +533,21 @@ class WBT_Copies {
 			$path = get_attached_file( $id );
 			if ( $path && file_exists( $path ) ) {
 				$freed += (int) filesize( $path );
+				// A safety net: the full-size file is put aside first, with a
+				// note of what it was, so a wrong match can be put back. The
+				// folder can be emptied once the library has been checked.
+				$meta   = wp_get_attachment_metadata( $id );
+				$source = ( is_array( $meta ) && ! empty( $meta['original_image'] ) && file_exists( dirname( $path ) . '/' . $meta['original_image'] ) ) ? dirname( $path ) . '/' . $meta['original_image'] : $path;
+				$aside  = untrailingslashit( WP_CONTENT_DIR ) . '/wbt-removed-copies';
+				if ( ! is_dir( $aside ) ) {
+					wp_mkdir_p( $aside );
+					file_put_contents( $aside . '/.htaccess', "Require all denied\nDeny from all\n" );
+					file_put_contents( $aside . '/index.php', "<?php // Silence.\n" );
+				}
+				if ( ! @copy( $source, $aside . '/' . $id . '-' . basename( $source ) ) ) { // phpcs:ignore
+					continue; // could not be put aside, so it is left alone
+				}
+				file_put_contents( $aside . '/list.csv', implode( ',', array( $id, '"' . str_replace( '"', "'", get_the_title( $id ) ) . '"', $old, 'kept:' . $keep, '"' . str_replace( '"', "'", get_the_title( $keep ) ) . '"' ) ) . "\n", FILE_APPEND );
 			}
 			if ( wp_delete_attachment( $id, true ) ) {
 				$deleted++;

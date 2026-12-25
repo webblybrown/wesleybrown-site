@@ -5,7 +5,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WBT_VERSION', '4.5.1' );
+define( 'WBT_VERSION', '4.5.2' );
 
 /*
  * Galleries, the Envira import, favourites and the home slider are part of
