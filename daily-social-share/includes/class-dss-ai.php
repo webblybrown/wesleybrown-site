@@ -227,7 +227,7 @@ class DSS_AI {
 		}
 		$taken = wp_get_attachment_metadata( $post->ID );
 		if ( is_array( $taken ) && ! empty( $taken['image_meta']['created_timestamp'] ) ) {
-			$details[] = 'The camera recorded this photograph in ' . gmdate( 'F Y', (int) $taken['image_meta']['created_timestamp'] ) . '. If the blog post gives a date of visit, prefer that.';
+			$details[] = 'The camera recorded this photograph in ' . gmdate( 'F Y', (int) $taken['image_meta']['created_timestamp'] ) . '. If the image title or the blog post gives a year or a date of visit, use that instead: the camera clock is often wrong.';
 		}
 
 		if ( empty( $details ) ) {
