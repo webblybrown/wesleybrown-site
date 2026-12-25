@@ -131,6 +131,12 @@ class WBC_Tools {
 				),
 			),
 			array(
+				'name'        => 'background_jobs',
+				'write'       => true,
+				'description' => 'The site\'s background work: whether WordPress\'s scheduler (WP-Cron) is switched on, which jobs are overdue, and the state of the Action Scheduler queue that Rank Math and WooCommerce use (pending, failed, last run), optionally only jobs whose name contains some text. run=true also runs one batch of the waiting Action Scheduler jobs now.',
+				'input'       => array( 'type' => 'object', 'properties' => array( 'contains' => array( 'type' => 'string' ), 'run' => array( 'type' => 'boolean' ) ) ),
+			),
+			array(
 				'name'        => 'shop_status',
 				'write'       => false,
 				'description' => 'Whether prints can actually be bought: WooCommerce "coming soon" mode, which payment methods are switched on, the delivery zones and rates, and the print prices.',
@@ -285,6 +291,8 @@ class WBC_Tools {
 				return self::update_content( $args );
 			case 'shop_status':
 				return self::shop();
+			case 'background_jobs':
+				return self::background_jobs( $args );
 			case 'social_rewrite':
 				return self::social_rewrite( $args );
 			case 'social_write_posts':
@@ -976,6 +984,55 @@ class WBC_Tools {
 			}
 		}
 		return array( 'written' => $out, 'still_waiting' => count( DSS_Queue::needing_caption( 60 ) ) );
+	}
+
+	private static function background_jobs( $args ) {
+		global $wpdb;
+		$has  = isset( $args['contains'] ) ? (string) $args['contains'] : '';
+		$ran  = null;
+		if ( ! empty( $args['run'] ) && class_exists( 'ActionScheduler_QueueRunner' ) ) {
+			$ran = (int) ActionScheduler_QueueRunner::instance()->run( 'WB Connect' );
+		}
+		$now     = time();
+		$overdue = array();
+		$coming  = array();
+		foreach ( (array) _get_cron_array() as $when => $hooks ) {
+			foreach ( (array) $hooks as $hook => $events ) {
+				if ( '' !== $has && false === stripos( $hook, $has ) ) {
+					continue;
+				}
+				if ( $when < $now - 120 ) {
+					$overdue[] = $hook . ' (' . human_time_diff( $when, $now ) . ' late)';
+				} elseif ( count( $coming ) < 25 ) {
+					$coming[] = $hook . ' (in ' . human_time_diff( $now, $when ) . ')';
+				}
+			}
+		}
+		$out = array(
+			'wp_cron_switched_off' => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
+			'alternate_wp_cron'    => defined( 'ALTERNATE_WP_CRON' ) && ALTERNATE_WP_CRON,
+			'overdue'              => array_slice( $overdue, 0, 40 ),
+			'coming_up'            => $coming,
+		);
+		$table = $wpdb->prefix . 'actionscheduler_actions';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) === $table ) {
+			$like = '%' . $wpdb->esc_like( $has ) . '%';
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$out['action_scheduler'] = array(
+				'by_status'    => $wpdb->get_results( $wpdb->prepare( "SELECT status, COUNT(*) AS jobs FROM `{$table}` WHERE hook LIKE %s GROUP BY status", $like ), ARRAY_A ),
+				'waiting_past_due' => (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$table}` WHERE status = 'pending' AND scheduled_date_gmt < %s AND hook LIKE %s", gmdate( 'Y-m-d H:i:s' ), $like ) ),
+				'next_waiting' => $wpdb->get_results( $wpdb->prepare( "SELECT hook, scheduled_date_gmt FROM `{$table}` WHERE status = 'pending' AND hook LIKE %s ORDER BY scheduled_date_gmt ASC LIMIT 12", $like ), ARRAY_A ),
+				'last_done'    => $wpdb->get_results( $wpdb->prepare( "SELECT hook, last_attempt_gmt FROM `{$table}` WHERE status = 'complete' AND hook LIKE %s ORDER BY last_attempt_gmt DESC LIMIT 6", $like ), ARRAY_A ),
+				'last_failed'  => $wpdb->get_results( $wpdb->prepare( "SELECT hook, last_attempt_gmt FROM `{$table}` WHERE status = 'failed' AND hook LIKE %s ORDER BY last_attempt_gmt DESC LIMIT 6", $like ), ARRAY_A ),
+			);
+			// phpcs:enable
+			if ( null !== $ran ) {
+				$out['action_scheduler']['ran_just_now'] = $ran;
+			}
+		} else {
+			$out['action_scheduler'] = 'not installed';
+		}
+		return $out;
 	}
 
 	private static function shop() {
