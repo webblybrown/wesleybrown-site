@@ -88,7 +88,7 @@ class WBC_Tools {
 				'name'        => 'media_files',
 				'write'       => false,
 				'description' => 'For one photograph: where WordPress thinks its file is, whether that file and each of its sizes actually exist on the server, and what similarly named files are in the same folder. For working out why a photograph will not rename, regenerate or display.',
-				'input'       => array( 'type' => 'object', 'properties' => array( 'id' => array( 'type' => 'integer' ) ), 'required' => array( 'id' ) ),
+				'input'       => array( 'type' => 'object', 'properties' => array( 'id' => array( 'type' => 'integer', 'description' => 'Leave out (or 0) to list every photograph whose file is missing' ) ) ),
 			),
 			array(
 				'name'        => 'shop_status',
@@ -675,8 +675,32 @@ class WBC_Tools {
 		return array( 'rows' => $rows, 'note' => $rows ? '' : 'The log is empty so far.' );
 	}
 
+	/**
+	 * Every photograph whose main file is not where WordPress says it is.
+	 */
+	private static function missing_files() {
+		global $wpdb;
+		$uploads = wp_get_upload_dir();
+		$base    = trailingslashit( $uploads['basedir'] );
+		$rows    = $wpdb->get_results( "SELECT p.ID, p.post_title, m.meta_value AS file FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_wp_attached_file' WHERE p.post_type = 'attachment' AND p.post_mime_type LIKE 'image/%'" );
+		$out     = array();
+		foreach ( $rows as $row ) {
+			if ( file_exists( $base . $row->file ) ) {
+				continue;
+			}
+			$dir  = dirname( $base . $row->file );
+			$stem = preg_replace( '/(-scaled)?\.[a-z0-9]+$/i', '', basename( $row->file ) );
+			$near = is_dir( $dir ) ? array_map( 'basename', (array) glob( $dir . '/' . $stem . '*' ) ) : array();
+			$out[] = array( 'id' => (int) $row->ID, 'title' => $row->post_title, 'file' => $row->file, 'folder_exists' => is_dir( $dir ), 'files_with_that_name' => array_slice( $near, 0, 12 ) );
+		}
+		return array( 'checked' => count( $rows ), 'missing' => count( $out ), 'items' => array_slice( $out, 0, 150 ) );
+	}
+
 	private static function media_files( $id ) {
-		if ( ! $id || 'attachment' !== get_post_type( $id ) ) {
+		if ( ! $id ) {
+			return self::missing_files();
+		}
+		if ( 'attachment' !== get_post_type( $id ) ) {
 			return array( 'error' => 'No media item has that id.' );
 		}
 		$uploads = wp_get_upload_dir();
