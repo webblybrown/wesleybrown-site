@@ -57,7 +57,14 @@ class DSS_Media {
 		if ( preg_match( '/\d{5,}/', $title ) || ( preg_match( '/\d{4}/', $title ) && ! preg_match( '/\b(19|20)\d{2}\b/', $title ) && ! preg_match( '/\b(1600|3200|6400)\b/', $title ) ) ) {
 			return false;
 		}
-		return ! DSS_AI::title_is_filename( $id );
+		if ( DSS_AI::title_is_filename( $id ) ) {
+			return false;
+		}
+		/**
+		 * Lets the theme rule a photograph out, for example a repeat copy of
+		 * one that is already offered.
+		 */
+		return (bool) apply_filters( 'dss_photo_is_good', true, $id );
 	}
 
 	/**
@@ -116,13 +123,48 @@ class DSS_Media {
 		return $count;
 	}
 
+	/**
+	 * Untick photographs that are a repeat copy of another one, so the same
+	 * photograph is not proposed twice. One with an approved post is left
+	 * alone; unapproved proposals for the copy are removed.
+	 *
+	 * @return int How many were unticked.
+	 */
+	public static function untick_copies() {
+		global $wpdb;
+		$count = 0;
+		foreach ( DSS_Queue::shareable_ids() as $id ) {
+			if ( apply_filters( 'dss_photo_is_good', true, $id ) ) {
+				continue;
+			}
+			$table = DSS_Queue::table();
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE attachment_id = %d AND status IN ('approved','posting')", $id ) ) ) {
+				continue;
+			}
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE attachment_id = %d AND status = 'draft'", $id ) );
+			delete_post_meta( $id, DSS_META_SHARE );
+			$count++;
+		}
+		return $count;
+	}
+
 	/** Once, when this version arrives. */
 	public static function flag_good_once() {
-		if ( get_option( 'dss_flag_good_done' ) || ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
-		update_option( 'dss_flag_good_done', time(), false );
-		update_option( 'dss_flag_good_last', self::flag_good(), false );
+		if ( ! get_option( 'dss_flag_good_done' ) ) {
+			update_option( 'dss_flag_good_done', time(), false );
+			update_option( 'dss_flag_good_last', self::flag_good(), false );
+		}
+		if ( ! get_option( 'dss_untick_copies_done' ) && has_filter( 'dss_photo_is_good' ) ) {
+			update_option( 'dss_untick_copies_done', time(), false );
+			self::untick_copies();
+			// The kept copy of each takes its place.
+			update_option( 'dss_flag_good_last', (int) get_option( 'dss_flag_good_last', 0 ) + self::flag_good(), false );
+		}
 	}
 
 	/** The button on the settings page. */

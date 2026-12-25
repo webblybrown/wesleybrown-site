@@ -5,7 +5,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WBT_VERSION', '4.4.3' );
+define( 'WBT_VERSION', '4.5.0' );
 
 /*
  * Galleries, the Envira import, favourites and the home slider are part of
@@ -54,6 +54,8 @@ if ( is_admin() ) {
 	WBT_Quickpost::init();
 	require_once get_template_directory() . '/inc/class-wbt-alt.php';
 	WBT_Alt::init();
+	require_once get_template_directory() . '/inc/class-wbt-copies.php';
+	WBT_Copies::init();
 }
 
 // Loaded on the public site too: it forwards the old addresses of renamed images.
