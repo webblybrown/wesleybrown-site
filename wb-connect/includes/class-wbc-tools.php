@@ -91,6 +91,12 @@ class WBC_Tools {
 				'input'       => array( 'type' => 'object', 'properties' => array( 'id' => array( 'type' => 'integer', 'description' => 'Leave out (or 0) to list every photograph whose file is missing' ) ) ),
 			),
 			array(
+				'name'        => 'media_audit',
+				'write'       => false,
+				'description' => 'A count of what is in the Media Library: how many photographs at each size band, how many are small copies or size variants registered as their own items, and groups that look like the same photograph more than once.',
+				'input'       => $none,
+			),
+			array(
 				'name'        => 'shop_status',
 				'write'       => false,
 				'description' => 'Whether prints can actually be bought: WooCommerce "coming soon" mode, which payment methods are switched on, the delivery zones and rates, and the print prices.',
@@ -245,6 +251,8 @@ class WBC_Tools {
 				return self::update_content( $args );
 			case 'shop_status':
 				return self::shop();
+			case 'media_audit':
+				return self::media_audit();
 			case 'media_files':
 				return self::media_files( isset( $args['id'] ) ? (int) $args['id'] : 0 );
 			case 'search_performance':
@@ -694,6 +702,66 @@ class WBC_Tools {
 			$out[] = array( 'id' => (int) $row->ID, 'title' => $row->post_title, 'file' => $row->file, 'folder_exists' => is_dir( $dir ), 'files_with_that_name' => array_slice( $near, 0, 12 ) );
 		}
 		return array( 'checked' => count( $rows ), 'missing' => count( $out ), 'items' => array_slice( $out, 0, 150 ) );
+	}
+
+	private static function media_audit() {
+		global $wpdb;
+		$rows  = $wpdb->get_results( "SELECT p.ID, p.post_title, p.post_parent, f.meta_value AS file, m.meta_value AS meta FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} f ON f.post_id = p.ID AND f.meta_key = '_wp_attached_file' LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_wp_attachment_metadata' WHERE p.post_type = 'attachment' AND p.post_mime_type LIKE 'image/%'" );
+		$bands = array( 'under 800' => 0, '800 to 1279' => 0, '1280 to 1599' => 0, '1600 to 2047' => 0, '2048 and over' => 0, 'unknown' => 0 );
+		$variant = array();
+		$by_stem = array();
+		$by_shot = array();
+		$in_gallery = array();
+		foreach ( get_posts( array( 'post_type' => 'wbg_gallery', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids' ) ) as $gallery ) {
+			foreach ( (array) get_post_meta( $gallery, '_wbg_images', true ) as $id ) {
+				$in_gallery[ (int) $id ] = true;
+			}
+		}
+		$small_unused = 0;
+		foreach ( $rows as $row ) {
+			$meta = maybe_unserialize( $row->meta );
+			$long = is_array( $meta ) && ! empty( $meta['width'] ) ? max( (int) $meta['width'], (int) $meta['height'] ) : 0;
+			if ( ! $long ) {
+				$bands['unknown']++;
+			} elseif ( $long < 800 ) {
+				$bands['under 800']++;
+			} elseif ( $long < 1280 ) {
+				$bands['800 to 1279']++;
+			} elseif ( $long < 1600 ) {
+				$bands['1280 to 1599']++;
+			} elseif ( $long < 2048 ) {
+				$bands['1600 to 2047']++;
+			} else {
+				$bands['2048 and over']++;
+			}
+			if ( $long && $long < 1600 && ! isset( $in_gallery[ (int) $row->ID ] ) ) {
+				$small_unused++;
+			}
+			$name = basename( (string) $row->file );
+			if ( preg_match( '/-\d{2,4}x\d{2,4}(_c)?\.[a-z]+$/i', $name ) ) {
+				$variant[] = array( 'id' => (int) $row->ID, 'file' => $name, 'long_edge' => $long );
+			}
+			// The same photograph uploaded twice usually shares its camera's
+			// time stamp and shape, or the start of its file name.
+			$taken = is_array( $meta ) && ! empty( $meta['image_meta']['created_timestamp'] ) ? (int) $meta['image_meta']['created_timestamp'] : 0;
+			if ( $taken && $long ) {
+				$ratio = round( (int) $meta['width'] / max( 1, (int) $meta['height'] ), 2 );
+				$by_shot[ $taken . '|' . $ratio . '|' . ( isset( $meta['image_meta']['camera'] ) ? $meta['image_meta']['camera'] : '' ) ][] = array( 'id' => (int) $row->ID, 'title' => $row->post_title, 'file' => $name, 'long_edge' => $long, 'in_gallery' => isset( $in_gallery[ (int) $row->ID ] ) );
+			}
+		}
+		$groups = array_values( array_filter( $by_shot, function ( $set ) { return count( $set ) > 1; } ) );
+		$extra  = 0;
+		foreach ( $groups as $set ) {
+			$extra += count( $set ) - 1;
+		}
+		return array(
+			'photographs'                 => count( $rows ),
+			'by_long_edge'                => $bands,
+			'small_and_not_in_a_gallery'  => $small_unused,
+			'in_a_gallery'                => count( $in_gallery ),
+			'size_variant_files_as_items' => array( 'count' => count( $variant ), 'examples' => array_slice( $variant, 0, 15 ) ),
+			'same_shot_more_than_once'    => array( 'groups' => count( $groups ), 'extra_copies' => $extra, 'examples' => array_slice( $groups, 0, 12 ) ),
+		);
 	}
 
 	private static function media_files( $id ) {
