@@ -106,6 +106,7 @@ class DSS_AI {
 		if ( '' !== $notes ) {
 			$user    = "NOTES FROM THE PHOTOGRAPHER about this photograph. These are the most reliable source: trust them above the title, alt text and everything else below, use the names and facts in them, and build the post from them.\n" . $notes . "\n\n" . $user;
 			$system .= "\n" . 'Because the photographer has supplied notes, also add three fields to the JSON so the photograph itself can be given its real name: "image_title": a short factual title of 3 to 9 words naming the real place, and which part of it if the existing alt text shows that (for example "Ward corridor at High Royds Hospital, Menston"); "image_alt": one plain sentence of 10 to 20 words for someone who cannot see the picture, keeping what the existing alt text says is visible and naming the real place once; "file_name": up to 8 lower-case words joined by hyphens, the place first (for example "high-royds-hospital-menston-ward-corridor"). If there is no existing alt text, base image_alt on the notes and the title only, without inventing what is in the picture.';
+			$system .= "\n" . 'IMPORTANT, and this overrides the rule about replying "known": false: the photographer has told you what he knows, so you ALWAYS write the post. Set "known": true. Use the most specific place his notes give, even if that is only an area ("a farmhouse in Mid Wales" gives the first line "Farmhouse, Mid Wales, Wales. 2016."). Never ask for more and never invent a name for the place. Say what his notes say in plain words, in the first person where they are ("we found", "I visited"). If the notes are short, you may add one or two sentences of general background you are confident of about that kind of place or that area (for example why upland farmhouses in Wales were left empty), worded as general background and not as facts about this particular building. A short post is fine.';
 		}
 
 		// The post is about the place, so it is written from what is known
@@ -119,7 +120,10 @@ class DSS_AI {
 		$text  = isset( $result['caption'] ) && is_string( $result['caption'] ) ? trim( $result['caption'] ) : '';
 		$place = isset( $result['location'] ) && is_string( $result['location'] ) ? trim( $result['location'] ) : '';
 		$known = ! ( isset( $result['known'] ) && false === $result['known'] );
-		if ( ! $known || '' === $place || '' === $text ) {
+		if ( '' !== $notes && '' === $text ) {
+			$text = $notes; // his own words are better than nothing
+		}
+		if ( '' === $notes && ( ! $known || '' === $place ) || '' === $text ) {
 			$missing = isset( $result['missing'] ) && is_string( $result['missing'] ) && '' !== trim( $result['missing'] ) ? trim( $result['missing'] ) : __( 'the name of the place and where it is', 'daily-social-share' );
 			update_post_meta( $attachment_id, '_dss_needs_info', sanitize_text_field( $missing ) );
 			return new WP_Error( 'dss_needs_info', sprintf( /* translators: %s: what is missing */ __( 'No post was written because the place is not known. Needed: %s. Add it to the image title or description, then press Rewrite.', 'daily-social-share' ), $missing ) );
