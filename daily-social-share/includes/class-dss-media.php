@@ -25,6 +25,147 @@ class DSS_Media {
 		add_action( 'admin_notices', array( __CLASS__, 'bulk_notice' ) );
 		add_action( 'delete_attachment', array( __CLASS__, 'on_delete' ) );
 		add_action( 'wp_ajax_dss_toggle_media', array( __CLASS__, 'ajax_toggle' ) );
+		add_action( 'admin_post_dss_flag_good', array( __CLASS__, 'handle_flag_good' ) );
+		add_action( 'attachment_updated', array( __CLASS__, 'on_title_saved' ), 20, 1 );
+		add_action( 'admin_init', array( __CLASS__, 'flag_good_once' ) );
+	}
+
+	/**
+	 * Is this a photograph worth proposing for a post: a JPEG at full size
+	 * (1,600 pixels or more on its long edge) with a proper title, not a file
+	 * name or a placeholder?
+	 *
+	 * @param int $id Attachment ID.
+	 * @return bool
+	 */
+	public static function is_good( $id ) {
+		if ( 'image/jpeg' !== get_post_mime_type( $id ) ) {
+			return false;
+		}
+		$meta = wp_get_attachment_metadata( $id );
+		if ( ! is_array( $meta ) || empty( $meta['width'] ) || max( (int) $meta['width'], (int) $meta['height'] ) < 1600 ) {
+			return false;
+		}
+		$title = trim( wp_specialchars_decode( (string) get_the_title( $id ), ENT_QUOTES ) );
+		if ( '' === $title || str_word_count( preg_replace( '/[^a-z ]/i', ' ', $title ) ) < 2 ) {
+			return false;
+		}
+		if ( preg_match( '/_|^(default|untitled)$|wesleybrown|watermark|\.co\.uk|\b(copy|hdr|stack|edit)\b|^(img|dsc|dscf|dscn|pxl|cnv|wes|wb)[\s_-]?\d/i', $title ) ) {
+			return false;
+		}
+		// A long run of digits is a camera's numbering; a year is fine.
+		if ( preg_match( '/\d{5,}/', $title ) || ( preg_match( '/\d{4}/', $title ) && ! preg_match( '/\b(19|20)\d{2}\b/', $title ) && ! preg_match( '/\b(1600|3200|6400)\b/', $title ) ) ) {
+			return false;
+		}
+		return ! DSS_AI::title_is_filename( $id );
+	}
+
+	/**
+	 * Photographs that belong to a gallery whose page is not public (a
+	 * private or draft page). These are never ticked automatically.
+	 *
+	 * @return array id => true
+	 */
+	private static function private_ids() {
+		$out = array();
+		foreach ( get_posts( array( 'post_type' => 'wbg_gallery', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids' ) ) as $gallery ) {
+			$page = (int) get_post_meta( $gallery, '_wbg_page_id', true );
+			if ( $page && 'publish' !== get_post_status( $page ) ) {
+				foreach ( (array) get_post_meta( $gallery, '_wbg_images', true ) as $id ) {
+					$out[ (int) $id ] = true;
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Tick every full-size, well-named photograph that has not been decided
+	 * on before. Ticking only makes a photograph available to be proposed:
+	 * nothing is posted until its post has been approved.
+	 *
+	 * @return int How many were newly ticked.
+	 */
+	public static function flag_good() {
+		$ids = get_posts(
+			array(
+				'post_type'      => 'attachment',
+				'post_status'    => 'inherit',
+				'post_mime_type' => 'image/jpeg',
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery
+					array( 'key' => '_dss_auto_done', 'compare' => 'NOT EXISTS' ),
+				),
+			)
+		);
+		$private = self::private_ids();
+		$count   = 0;
+		foreach ( $ids as $id ) {
+			$id = (int) $id;
+			if ( isset( $private[ $id ] ) || ! self::is_good( $id ) ) {
+				continue;
+			}
+			update_post_meta( $id, '_dss_auto_done', 1 );
+			if ( ! self::is_shared( $id ) ) {
+				update_post_meta( $id, DSS_META_SHARE, '1' );
+				$count++;
+			}
+		}
+		return $count;
+	}
+
+	/** Once, when this version arrives. */
+	public static function flag_good_once() {
+		if ( get_option( 'dss_flag_good_done' ) || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		update_option( 'dss_flag_good_done', time(), false );
+		update_option( 'dss_flag_good_last', self::flag_good(), false );
+	}
+
+	/** The button on the settings page. */
+	public static function handle_flag_good() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Not allowed.', 'daily-social-share' ) );
+		}
+		check_admin_referer( 'dss_flag_good' );
+		update_option( 'dss_flag_good_last', self::flag_good(), false );
+		wp_safe_redirect( admin_url( 'admin.php?page=dss-settings&dss_flagged=1' ) );
+		exit;
+	}
+
+	/**
+	 * A photograph given a proper title later (in Quick Post or Quick Rename)
+	 * is ticked then, once.
+	 *
+	 * @param int $id Attachment ID.
+	 */
+	public static function on_title_saved( $id ) {
+		if ( get_post_meta( $id, '_dss_auto_done', true ) || ! wp_attachment_is_image( $id ) || ! self::is_good( $id ) ) {
+			return;
+		}
+		$private = self::private_ids();
+		if ( isset( $private[ (int) $id ] ) ) {
+			return;
+		}
+		update_post_meta( $id, '_dss_auto_done', 1 );
+		if ( ! self::is_shared( $id ) ) {
+			update_post_meta( $id, DSS_META_SHARE, '1' );
+		}
+	}
+
+	/**
+	 * How many photographs are ticked, and how many could be.
+	 *
+	 * @return int[] ticked, all JPEGs
+	 */
+	public static function counts() {
+		global $wpdb;
+		$ticked = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = '1'", DSS_META_SHARE ) );
+		$all    = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'attachment' AND post_mime_type = 'image/jpeg'" );
+		return array( $ticked, $all );
 	}
 
 	/**
@@ -49,6 +190,8 @@ class DSS_Media {
 			update_post_meta( $attachment_id, DSS_META_SHARE, '1' );
 			return;
 		}
+		// Unticked by hand: the automatic ticking leaves it alone from now on.
+		update_post_meta( $attachment_id, '_dss_auto_done', 1 );
 		if ( self::is_shared( $attachment_id ) ) {
 			delete_post_meta( $attachment_id, DSS_META_SHARE );
 			DSS_Queue::remove_pending_for_attachment( $attachment_id );

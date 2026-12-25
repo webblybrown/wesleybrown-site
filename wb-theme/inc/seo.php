@@ -132,6 +132,8 @@ function wbt_seo_setup() {
 		'2026-12-travel'        => 'wbt_setup_travel',
 		'2026-12-housekeeping'  => 'wbt_setup_housekeeping',
 		'2026-12-sitemap'       => 'wbt_setup_sitemap',
+		'2026-12-file-paths'    => 'wbt_setup_file_paths',
+		'2026-12-alt-watermark' => 'wbt_setup_alt_watermark',
 	);
 	foreach ( $jobs as $key => $job ) {
 		if ( isset( $done[ $key ] ) ) {
@@ -391,5 +393,48 @@ function wbt_privacy_text() {
 function wbt_setup_sitemap() {
 	if ( class_exists( '\\RankMath\\Sitemap\\Cache' ) ) {
 		\RankMath\Sitemap\Cache::invalidate_storage();
+	}
+}
+
+/**
+ * About a thousand photographs had their file recorded as a full path on a
+ * server the site no longer lives on ("/home/sites/.../wp-content/uploads/
+ * 2025/08/name.jpg"). WordPress expects the path from the uploads folder
+ * ("2025/08/name.jpg"). With the old path the file looks missing, so those
+ * photographs could not be renamed or described. Each is corrected only when
+ * the file really is at the corrected place; the old value is kept.
+ */
+function wbt_setup_file_paths() {
+	global $wpdb;
+	$uploads = wp_get_upload_dir();
+	$base    = trailingslashit( $uploads['basedir'] );
+	$rows    = $wpdb->get_results( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND meta_value LIKE '/%'" );
+	foreach ( $rows as $row ) {
+		$at = strpos( $row->meta_value, '/wp-content/uploads/' );
+		if ( false === $at ) {
+			continue;
+		}
+		$relative = substr( $row->meta_value, $at + strlen( '/wp-content/uploads/' ) );
+		if ( '' === $relative || ! file_exists( $base . $relative ) ) {
+			continue;
+		}
+		update_post_meta( (int) $row->post_id, '_wbt_old_attached_file', $row->meta_value );
+		update_post_meta( (int) $row->post_id, '_wp_attached_file', $relative );
+		// The alt text tool set these aside as "file missing"; let it try again.
+		delete_post_meta( (int) $row->post_id, '_wbt_alt_skip' );
+		clean_post_cache( (int) $row->post_id );
+	}
+}
+
+/**
+ * Some alt text named the watermark as if it were a place ("... at
+ * wesleybrown.co.uk"). Those are cleared so the alt text tool writes them
+ * again.
+ */
+function wbt_setup_alt_watermark() {
+	global $wpdb;
+	$ids = $wpdb->get_col( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attachment_image_alt' AND ( meta_value LIKE '%wesleybrown.co.uk%' OR meta_value LIKE '%unidentified building%' )" );
+	foreach ( $ids as $id ) {
+		delete_post_meta( (int) $id, '_wp_attachment_image_alt' );
 	}
 }

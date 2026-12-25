@@ -756,6 +756,31 @@ class DSS_Admin {
 			<h1><?php esc_html_e( 'Social Share settings', 'daily-social-share' ); ?> <span class="dss-version">v<?php echo esc_html( DSS_VERSION ); ?></span></h1>
 			<?php settings_errors(); ?>
 
+			<?php
+			list( $dss_ticked, $dss_all ) = DSS_Media::counts();
+			$dss_last = get_option( 'dss_flag_good_last', null );
+			?>
+			<div class="notice notice-info inline" style="margin:12px 0;padding:12px 14px">
+				<p style="margin:0 0 8px">
+					<strong><?php echo esc_html( number_format_i18n( $dss_ticked ) ); ?></strong>
+					<?php
+					/* translators: %s: number of photographs */
+					echo esc_html( sprintf( __( 'of your %s photographs are set to be shared.', 'daily-social-share' ), number_format_i18n( $dss_all ) ) );
+					if ( isset( $_GET['dss_flagged'] ) && null !== $dss_last ) { // phpcs:ignore WordPress.Security.NonceVerification
+						/* translators: %s: number of photographs */
+						echo ' ' . esc_html( sprintf( __( '%s were just added.', 'daily-social-share' ), number_format_i18n( (int) $dss_last ) ) );
+					}
+					?>
+				</p>
+				<p style="margin:0 0 8px"><?php esc_html_e( 'Every full-size photograph (1,600 pixels or more) with a proper title is ticked automatically, including new ones once they are titled. Photographs you untick stay unticked, and ones on private pages are never ticked. Being ticked only means a photograph can be proposed: nothing is posted until you approve it.', 'daily-social-share' ); ?></p>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline">
+					<?php wp_nonce_field( 'dss_flag_good' ); ?>
+					<input type="hidden" name="action" value="dss_flag_good" />
+					<button class="button"><?php esc_html_e( 'Check for more to tick now', 'daily-social-share' ); ?></button>
+				</form>
+				<a class="button" href="<?php echo esc_url( admin_url( 'upload.php?mode=list&dss_filter=1' ) ); ?>"><?php esc_html_e( 'See them in Media', 'daily-social-share' ); ?></a>
+			</div>
+
 			<form method="post" action="options.php">
 				<?php settings_fields( 'dss_settings_group' ); ?>
 

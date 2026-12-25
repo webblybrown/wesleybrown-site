@@ -60,7 +60,7 @@ class WBT_Alt {
 	 */
 	public static function hint( $id ) {
 		foreach ( array( get_the_title( $id ), pathinfo( (string) get_attached_file( $id ), PATHINFO_FILENAME ) ) as $text ) {
-			$text = preg_replace( '/-scaled$|copy|urbex/i', ' ', (string) $text );
+			$text = preg_replace( '/-scaled$|copy|urbex|watermarked|wesleybrown|\bco\b|\buk\b/i', ' ', (string) $text );
 			$text = preg_replace( '/[_\-|]+/', ' ', $text );
 			$text = preg_replace( '/\b[a-z]{0,4}\d+[a-z]*\b|\b(img|dsc|dscf|dscn|pxl|wes|wb|hdr|default|stack|edit|final|watermarked)\b/i', ' ', $text );
 			$text = trim( preg_replace( '/\s+/', ' ', $text ) );
@@ -96,6 +96,11 @@ class WBT_Alt {
 		$have = trim( (string) get_post_meta( $id, '_wp_attachment_image_alt', true ) );
 		$path = get_attached_file( $id );
 		$title = function_exists( 'wbg_nice_title' ) ? wbg_nice_title( $id ) : '';
+		// The site's own name, left as a title by a watermarking tool, is not
+		// what the photograph is of.
+		if ( preg_match( '/wesleybrown|watermark|\.co\.uk/i', $title ) ) {
+			$title = '';
+		}
 		$thumb = wp_get_attachment_image_url( $id, 'thumbnail' );
 		$row   = array(
 			'id'    => $id,

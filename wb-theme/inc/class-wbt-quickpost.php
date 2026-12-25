@@ -266,7 +266,7 @@ class WBT_Quickpost {
 			. 'Describe only what is visibly in the picture; never invent names, dates or facts. '
 			. 'Reply with JSON only: {"title": "...", "alt": "...", "words": "..."}. '
 			. '"title": a natural caption of 4 to 9 words that says what this particular photograph shows and names the place, e.g. "Collapsed ward corridor at Example Hospital". Title case is not required; no full stop. '
-			. '"alt": one plain sentence of 10 to 20 words describing the picture for someone who cannot see it, naming the place once. Do not start with "Photo of" or "Image of". '
+			. '"alt": one plain sentence of 10 to 20 words describing the picture for someone who cannot see it, naming the place once if you know it. If you do not know the place, leave it out rather than writing "unidentified". A watermark or website address on the photograph is not a place and is never mentioned. Do not start with "Photo of" or "Image of". '
 			. '"words": 2 to 5 lower-case words for the file name that say what is distinctive in this picture (e.g. "ward corridor peeling paint"), without the place name. '
 			. 'Write in British English.';
 

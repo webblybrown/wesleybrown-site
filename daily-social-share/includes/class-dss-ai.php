@@ -126,7 +126,7 @@ class DSS_AI {
 	private static function system_prompt( $settings, $title_mode, $count ) {
 		$lines   = array();
 		$lines[] = sprintf(
-			'You write social media posts for "%s" (%s). Write one post to go with the supplied image. The same text is used on both Facebook and Instagram.',
+			'You are writing as the photographer behind "%s" (%s), in his own voice, in the first person. He photographs abandoned buildings, travel and landscapes, and he is posting one of his own photographs. Write the post to go with the supplied image. The same text is used on both Facebook and Instagram.',
 			wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
 			home_url()
 		);
@@ -137,8 +137,12 @@ class DSS_AI {
 			$lines[] = 'The image title will be added automatically as the first line of the post. Write the text that follows it, about that title. Do not repeat the title word for word.';
 		}
 
-		$lines[] = 'Keep it to roughly 30-70 words, warm and natural, no hashtags inside the post text, and no more than one or two emoji.';
-		$lines[] = 'Only state facts given in the image details or clearly visible in the image. Never invent names, places, dates, prices or offers.';
+		$lines[] = 'Write it the way a person types a caption on their phone: plain, relaxed British English, one to three short sentences, roughly 15 to 45 words. Say what and where it is, then add one thing a person would actually say about it: what caught his eye, what the place was like, or a plain fact from the details given. Sentence fragments are fine.';
+		$lines[] = 'Do not describe the picture back to the reader as a list of what is in it; they can see it. Do not sound like an advert, a travel brochure or a poem.';
+		$lines[] = 'Never use these: "step into", "discover", "explore the", "captures", "showcases", "nestled", "timeless", "stunning", "breathtaking", "captivating", "hauntingly", "whispers", "echoes of", "a testament to", "hidden gem", "frozen in time", "stands as", "where ... meets ...", "tells a story". No rhetorical questions, no calls to action ("check out", "link in bio", "what do you think?"), no exclamation marks, and no emoji unless one really fits (never more than one).';
+		$lines[] = 'Vary how posts open. Do not start with "A", "An", "The" followed by a description of the scene, and do not start with "Here is" or "This is".';
+		$lines[] = 'No hashtags inside the post text.';
+		$lines[] = 'Only state facts given in the image details or clearly visible in the image. Never invent names, places, dates, feelings about a visit, prices or offers. If the details give no story, keep it short and factual rather than making one up. A watermark or website address on the photograph is not a place name.';
 		$lines[] = sprintf( 'Write in the language of this locale: %s.', get_bloginfo( 'language' ) );
 
 		if ( '' !== trim( $settings['brand_voice'] ) ) {
@@ -193,6 +197,33 @@ class DSS_AI {
 					$details[] = 'Gallery caption: ' . wp_strip_all_tags( $data['gallery'][ $post->ID ]['caption'] );
 				}
 			}
+		}
+
+		// The site's own galleries, and the blog post the photograph is part of.
+		foreach ( get_posts( array( 'post_type' => 'wbg_gallery', 'post_status' => 'publish', 'posts_per_page' => 60, 'no_found_rows' => true ) ) as $gallery ) {
+			if ( 'Home' !== $gallery->post_title && in_array( (int) $post->ID, array_map( 'intval', (array) get_post_meta( $gallery->ID, '_wbg_images', true ) ), true ) ) {
+				$details[] = 'In the gallery: ' . wp_strip_all_tags( $gallery->post_title );
+			}
+		}
+		static $stories = null;
+		if ( null === $stories ) {
+			$stories = get_posts( array( 'post_type' => 'post', 'post_status' => 'publish', 'posts_per_page' => 200, 'no_found_rows' => true ) );
+		}
+		foreach ( $stories as $story ) {
+			if ( ! preg_match( '/\[wb_gallery\b[^\]]*\bids="[^"]*\b' . (int) $post->ID . '\b[^"]*"|wp-image-' . (int) $post->ID . '\b/', $story->post_content ) ) {
+				continue;
+			}
+			$details[] = 'From his blog post: "' . wp_strip_all_tags( $story->post_title ) . '"';
+			$about     = trim( (string) get_post_meta( $story->ID, 'rank_math_description', true ) );
+			$about     = '' !== $about ? $about : trim( wp_strip_all_tags( $story->post_excerpt ) );
+			if ( '' !== $about ) {
+				$details[] = 'What that post is about: ' . $about;
+			}
+			break;
+		}
+		$taken = wp_get_attachment_metadata( $post->ID );
+		if ( is_array( $taken ) && ! empty( $taken['image_meta']['created_timestamp'] ) ) {
+			$details[] = 'Taken in ' . gmdate( 'F Y', (int) $taken['image_meta']['created_timestamp'] ) . ' (mention when only if it adds something).';
 		}
 
 		if ( empty( $details ) ) {
