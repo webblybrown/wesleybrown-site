@@ -85,6 +85,12 @@ class WBC_Tools {
 				'input'       => array( 'type' => 'object', 'properties' => array( 'limit' => array( 'type' => 'integer', 'description' => 'Up to 300, default 100' ) ) ),
 			),
 			array(
+				'name'        => 'media_files',
+				'write'       => false,
+				'description' => 'For one photograph: where WordPress thinks its file is, whether that file and each of its sizes actually exist on the server, and what similarly named files are in the same folder. For working out why a photograph will not rename, regenerate or display.',
+				'input'       => array( 'type' => 'object', 'properties' => array( 'id' => array( 'type' => 'integer' ) ), 'required' => array( 'id' ) ),
+			),
+			array(
 				'name'        => 'shop_status',
 				'write'       => false,
 				'description' => 'Whether prints can actually be bought: WooCommerce "coming soon" mode, which payment methods are switched on, the delivery zones and rates, and the print prices.',
@@ -239,6 +245,8 @@ class WBC_Tools {
 				return self::update_content( $args );
 			case 'shop_status':
 				return self::shop();
+			case 'media_files':
+				return self::media_files( isset( $args['id'] ) ? (int) $args['id'] : 0 );
 			case 'search_performance':
 				return self::search( $args );
 			case 'not_found_log':
@@ -665,6 +673,49 @@ class WBC_Tools {
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT uri, {$hits} AS hits, {$when} AS last_seen, {$from} AS came_from FROM `{$table}` GROUP BY uri ORDER BY hits DESC LIMIT %d", $limit ), ARRAY_A );
 		return array( 'rows' => $rows, 'note' => $rows ? '' : 'The log is empty so far.' );
+	}
+
+	private static function media_files( $id ) {
+		if ( ! $id || 'attachment' !== get_post_type( $id ) ) {
+			return array( 'error' => 'No media item has that id.' );
+		}
+		$uploads = wp_get_upload_dir();
+		$base    = trailingslashit( $uploads['basedir'] );
+		$short   = function ( $path ) use ( $base ) {
+			return 0 === strpos( (string) $path, $base ) ? substr( $path, strlen( $base ) ) : (string) $path;
+		};
+		$file  = get_attached_file( $id, true );
+		$meta  = wp_get_attachment_metadata( $id, true );
+		$meta  = is_array( $meta ) ? $meta : array();
+		$dir   = $file ? dirname( $file ) : '';
+		$sizes = array();
+		foreach ( isset( $meta['sizes'] ) && is_array( $meta['sizes'] ) ? $meta['sizes'] : array() as $name => $size ) {
+			$sizes[ $name ] = array( 'file' => $size['file'], 'exists' => $dir && file_exists( $dir . '/' . $size['file'] ) );
+		}
+		$original = ! empty( $meta['original_image'] ) ? $meta['original_image'] : '';
+		// Other files in the folder that start the same way.
+		$stem  = $file ? preg_replace( '/(-scaled)?\.[a-z0-9]+$/i', '', basename( $file ) ) : '';
+		$near  = array();
+		if ( $dir && is_dir( $dir ) && '' !== $stem ) {
+			foreach ( (array) glob( $dir . '/' . substr( $stem, 0, 24 ) . '*' ) as $path ) {
+				$near[] = basename( $path );
+			}
+		}
+		return array(
+			'id'              => $id,
+			'title'           => get_the_title( $id ),
+			'attached_file'   => (string) get_post_meta( $id, '_wp_attached_file', true ),
+			'resolves_to'     => $short( $file ),
+			'exists'          => $file && file_exists( $file ),
+			'folder_exists'   => $dir && is_dir( $dir ),
+			'meta_file'       => isset( $meta['file'] ) ? $meta['file'] : '',
+			'original_image'  => $original,
+			'original_exists' => $original && $dir && file_exists( $dir . '/' . $original ),
+			'sizes'           => $sizes,
+			'similar_files'   => array_slice( $near, 0, 40 ),
+			'url'             => wp_get_attachment_url( $id ),
+			'backup_sizes'    => array_keys( (array) get_post_meta( $id, '_wp_attachment_backup_sizes', true ) ),
+		);
 	}
 
 	private static function shop() {
