@@ -1,7 +1,7 @@
 === Daily Social Share ===
 Requires at least: 5.8
 Requires PHP: 7.4
-Stable tag: 2.0.2
+Stable tag: 2.1.0
 License: GPL-2.0-or-later
 
 Shares one approved image a day from the media library to Facebook and Instagram.

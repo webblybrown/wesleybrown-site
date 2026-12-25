@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Daily Social Share
  * Description:       Shares one approved image a day from the media library to Facebook and Instagram, with AI-written captions, a 30-day schedule you can edit and reorder, and a weekly reminder email.
- * Version:           2.0.2
+ * Version:           2.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * License:           GPL-2.0-or-later
@@ -11,7 +11,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'DSS_VERSION', '2.0.2' );
+define( 'DSS_VERSION', '2.1.0' );
 define( 'DSS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DSS_URL', plugin_dir_url( __FILE__ ) );
 define( 'DSS_META_SHARE', '_dss_share' );

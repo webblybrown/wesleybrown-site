@@ -232,3 +232,9 @@
 /* A day with no post because the place is not known: impossible to miss. */
 .dss-card.needs-info { border-left: 6px solid #d63638; background: #fcf0f1; }
 .dss-card.needs-info .dss-warning:first-of-type { font-weight: 600; color: #8a1f21; }
+
+/* Your own notes about a photograph, used first when the post is written. */
+.dss-notes-label { display: block; margin: 10px 0 4px; }
+.dss-notes-label > span:first-child { display: block; margin-bottom: 4px; font-weight: 600; }
+.dss-notes { width: 100%; }
+.dss-notes-help { display: block; margin-top: 3px; color: #646970; font-size: 12px; }

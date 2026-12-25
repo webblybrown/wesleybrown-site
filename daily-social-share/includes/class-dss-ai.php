@@ -39,6 +39,50 @@ class DSS_AI {
 	 * @param int $attachment_id Attachment ID.
 	 * @return string|WP_Error
 	 */
+	/** @var array The model's last full reply, for apply_image_names(). */
+	public static $last = array();
+
+	/**
+	 * After a post has been written from the photographer's own notes, give
+	 * the photograph itself the real name too: title, caption, alt text and
+	 * file name. Search engines then see the place, not a guess at what the
+	 * picture looks like.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return array What the photograph is now called.
+	 */
+	public static function apply_image_names( $attachment_id ) {
+		$reply = self::$last;
+		$title = isset( $reply['image_title'] ) && is_string( $reply['image_title'] ) ? sanitize_text_field( $reply['image_title'] ) : '';
+		$alt   = isset( $reply['image_alt'] ) && is_string( $reply['image_alt'] ) ? sanitize_text_field( $reply['image_alt'] ) : '';
+		$file  = isset( $reply['file_name'] ) && is_string( $reply['file_name'] ) ? sanitize_title( $reply['file_name'] ) : '';
+		$notes = trim( (string) get_post_meta( $attachment_id, '_dss_notes', true ) );
+		$post  = get_post( $attachment_id );
+		if ( ! $post ) {
+			return array();
+		}
+		$change = array( 'ID' => $attachment_id );
+		if ( '' !== $title ) {
+			$change['post_title']   = $title;
+			$change['post_excerpt'] = $title;
+		}
+		if ( '' !== $notes ) {
+			$change['post_content'] = $notes; // his own words, as the description
+		}
+		if ( count( $change ) > 1 ) {
+			wp_update_post( wp_slash( $change ) );
+		}
+		if ( '' !== $alt ) {
+			update_post_meta( $attachment_id, '_wp_attachment_image_alt', $alt );
+		}
+		$renamed = '';
+		if ( '' !== $file && class_exists( 'WBT_Rename' ) && method_exists( 'WBT_Rename', 'rename_file' ) ) {
+			$done    = WBT_Rename::rename_file( $attachment_id, $file );
+			$renamed = is_wp_error( $done ) ? '' : (string) $done;
+		}
+		return array( 'title' => get_the_title( $attachment_id ), 'alt' => $alt, 'file' => $renamed );
+	}
+
 	public static function generate( $attachment_id ) {
 		$settings = dss_get_settings();
 		if ( '' === $settings['openai_key'] ) {
@@ -57,12 +101,20 @@ class DSS_AI {
 		$system = self::system_prompt( $settings, $title_mode, $count );
 		$user   = self::image_details( $post, $title_mode );
 
+		$notes      = trim( (string) get_post_meta( $attachment_id, '_dss_notes', true ) );
+		self::$last = array();
+		if ( '' !== $notes ) {
+			$user    = "NOTES FROM THE PHOTOGRAPHER about this photograph. These are the most reliable source: trust them above the title, alt text and everything else below, use the names and facts in them, and build the post from them.\n" . $notes . "\n\n" . $user;
+			$system .= "\n" . 'Because the photographer has supplied notes, also add three fields to the JSON so the photograph itself can be given its real name: "image_title": a short factual title of 3 to 9 words naming the real place, and which part of it if the existing alt text shows that (for example "Ward corridor at High Royds Hospital, Menston"); "image_alt": one plain sentence of 10 to 20 words for someone who cannot see the picture, keeping what the existing alt text says is visible and naming the real place once; "file_name": up to 8 lower-case words joined by hyphens, the place first (for example "high-royds-hospital-menston-ward-corridor"). If there is no existing alt text, base image_alt on the notes and the title only, without inventing what is in the picture.';
+		}
+
 		// The post is about the place, so it is written from what is known
 		// about the photograph, not from looking at it.
 		$result = self::request( $settings, $system, $user, '' );
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
+		self::$last = $result;
 
 		$text  = isset( $result['caption'] ) && is_string( $result['caption'] ) ? trim( $result['caption'] ) : '';
 		$place = isset( $result['location'] ) && is_string( $result['location'] ) ? trim( $result['location'] ) : '';

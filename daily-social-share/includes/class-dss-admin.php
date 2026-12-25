@@ -291,7 +291,9 @@ class DSS_Admin {
 		$id       = (int) $row->attachment_id;
 		$title    = get_the_title( $id );
 		$classes  = 'dss-card status-' . $row->status . ( $editable ? ' is-editable' : '' ) . ( $editable && '' !== (string) get_post_meta( $id, '_dss_needs_info', true ) ? ' needs-info' : '' );
-		$needs    = ( $editable && 'draft' === $row->status && '' === $row->caption ) ? '1' : '0';
+		$flagged  = '' !== (string) get_post_meta( $id, '_dss_needs_info', true );
+		// A day waiting on a location is not retried every time the page opens.
+		$needs    = ( $editable && 'draft' === $row->status && '' === $row->caption && ! $flagged ) ? '1' : '0';
 		$warnings = $editable ? self::warnings( $id, $settings ) : array();
 		?>
 		<div class="<?php echo esc_attr( $classes ); ?>" data-id="<?php echo (int) $row->id; ?>" data-status="<?php echo esc_attr( $row->status ); ?>" data-date="<?php echo esc_attr( $row->share_date ); ?>" data-needs-caption="<?php echo esc_attr( $needs ); ?>">
@@ -326,6 +328,14 @@ class DSS_Admin {
 				</p>
 
 				<textarea class="dss-caption" rows="6" <?php disabled( ! $editable ); ?> aria-label="<?php esc_attr_e( 'Post text', 'daily-social-share' ); ?>"><?php echo esc_textarea( $row->caption ); ?></textarea>
+
+				<?php if ( $editable ) : ?>
+					<label class="dss-notes-label">
+						<span><?php esc_html_e( 'Your notes: where this is, when, and anything you know about it', 'daily-social-share' ); ?></span>
+						<textarea class="dss-notes" rows="2" placeholder="<?php esc_attr_e( 'e.g. York Hotel, Morecambe, Lancashire. Closed in the 2000s, visited 2014. Then press Rewrite.', 'daily-social-share' ); ?>"><?php echo esc_textarea( (string) get_post_meta( $id, '_dss_notes', true ) ); ?></textarea>
+						<span class="dss-notes-help"><?php esc_html_e( 'Rewrite uses these first. With notes, it also gives the photograph its real title, alt text and file name.', 'daily-social-share' ); ?></span>
+					</label>
+				<?php endif; ?>
 
 				<?php if ( 'failed' === $row->status && '' !== $row->error_message ) : ?>
 					<p class="dss-error"><?php echo esc_html( $row->error_message ); ?></p>
@@ -470,13 +480,27 @@ class DSS_Admin {
 	 */
 	public static function ajax_generate() {
 		self::guard();
-		$row     = self::editable_row();
+		$row   = self::editable_row();
+		$photo = (int) $row->attachment_id;
+		$notes = null;
+		if ( isset( $_POST['notes'] ) && current_user_can( 'edit_post', $photo ) ) { // phpcs:ignore WordPress.Security.NonceVerification -- checked in guard()
+			$notes = sanitize_textarea_field( wp_unslash( $_POST['notes'] ) ); // phpcs:ignore WordPress.Security.NonceVerification
+			if ( '' === $notes ) {
+				delete_post_meta( $photo, '_dss_notes' );
+			} else {
+				update_post_meta( $photo, '_dss_notes', $notes );
+			}
+		}
 		$caption = DSS_AI::write_for_row( $row );
 		if ( is_wp_error( $caption ) ) {
 			wp_send_json_error( array( 'message' => $caption->get_error_message() ) );
 		}
+		// Written from his own notes: the photograph takes its real name too.
+		$named = ( null !== $notes && '' !== $notes ) ? DSS_AI::apply_image_names( $photo ) : array();
 		wp_send_json_success(
 			array(
+				'title'   => get_the_title( $photo ),
+				'named'   => $named,
 				'caption' => $caption,
 				'status'  => 'draft',
 				'label'   => DSS_Admin_Labels::status( 'draft' ),

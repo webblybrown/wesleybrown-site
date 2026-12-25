@@ -125,9 +125,15 @@
 	function generate($c) {
 		busy($c, true);
 		say($c, t.writing);
-		return call('dss_generate', { id: $c.data('id') })
+		return call('dss_generate', { id: $c.data('id'), notes: $c.find('.dss-notes').val() || '' })
 			.done(function (r) {
 				$c.find('.dss-caption').val(r.caption).data('saved', r.caption);
+				// The place is known now: the red flag goes, and the photograph
+				// shows its new name if it was given one.
+				$c.removeClass('needs-info').find('.dss-warning').filter(function () { return /^NEEDS YOU/.test($(this).text()); }).remove();
+				if (r.title) {
+					$c.find('.dss-title strong').text(r.title);
+				}
 				$c.attr('data-needs-caption', '0');
 				setStatus($c, r.status, r.label);
 				say($c, '');
