@@ -74,7 +74,7 @@ class DSS_Publisher {
 				}
 			}
 			if ( in_array( 'ig', $networks, true ) && '' === $row->ig_post_id ) {
-				$ig = self::post_instagram( $settings, $image, $row->caption );
+				$ig = self::post_instagram( $settings, self::instagram_image( (int) $row->attachment_id, $settings, $image ), $row->caption );
 				if ( is_wp_error( $ig ) ) {
 					$errors[] = 'Instagram: ' . $ig->get_error_message();
 				} else {
@@ -166,6 +166,72 @@ class DSS_Publisher {
 	 * @param string $caption  Post text.
 	 * @return string|WP_Error Media ID.
 	 */
+	/**
+	 * The image to give Instagram. Instagram only takes shapes between 4:5
+	 * upright and 1.91:1 wide; anything else (a 2:3 portrait, a panorama) is
+	 * fitted onto a canvas of the nearest allowed shape, either whole with
+	 * borders or cropped, and saved beside the uploads. The original is never
+	 * changed.
+	 *
+	 * @param int    $attachment_id Attachment ID.
+	 * @param array  $settings      Settings.
+	 * @param string $original      URL of the original.
+	 * @return string URL to send.
+	 */
+	public static function instagram_image( $attachment_id, $settings, $original ) {
+		$meta = wp_get_attachment_metadata( $attachment_id );
+		$file = get_attached_file( $attachment_id );
+		if ( ! is_array( $meta ) || empty( $meta['width'] ) || empty( $meta['height'] ) || ! $file || ! file_exists( $file ) || ! function_exists( 'imagecreatefromjpeg' ) ) {
+			return $original;
+		}
+		$ratio = (int) $meta['width'] / (int) $meta['height'];
+		if ( $ratio >= 0.8 && $ratio <= 1.91 ) {
+			return $original;
+		}
+		$fit     = isset( $settings['ig_fit'] ) ? $settings['ig_fit'] : 'border_dark';
+		$tall    = $ratio < 0.8;
+		$width   = $tall ? 1440 : 1910;
+		$height  = $tall ? 1800 : 1000;
+		$uploads = wp_get_upload_dir();
+		$dir     = trailingslashit( $uploads['basedir'] ) . 'dss-instagram';
+		$name    = 'ig-' . $attachment_id . '-' . $fit . '-' . substr( md5( $file . filemtime( $file ) ), 0, 8 ) . '.jpg';
+		$url     = trailingslashit( $uploads['baseurl'] ) . 'dss-instagram/' . $name;
+		if ( file_exists( $dir . '/' . $name ) ) {
+			return $url;
+		}
+		if ( ! wp_mkdir_p( $dir ) ) {
+			return $original;
+		}
+		wp_raise_memory_limit( 'image' );
+		$source = @imagecreatefromjpeg( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		if ( ! $source ) {
+			return $original;
+		}
+		$sw     = imagesx( $source );
+		$sh     = imagesy( $source );
+		$canvas = imagecreatetruecolor( $width, $height );
+		$shade  = 'border_white' === $fit ? 255 : 17;
+		imagefill( $canvas, 0, 0, imagecolorallocate( $canvas, $shade, $shade, $shade ) );
+
+		if ( 'crop' === $fit ) {
+			// Fill the canvas; what does not fit is trimmed evenly from both sides.
+			$scale = max( $width / $sw, $height / $sh );
+			$cw    = (int) round( $width / $scale );
+			$ch    = (int) round( $height / $scale );
+			imagecopyresampled( $canvas, $source, 0, 0, (int) ( ( $sw - $cw ) / 2 ), (int) ( ( $sh - $ch ) / 2 ), $width, $height, $cw, $ch );
+		} else {
+			// The whole photograph, centred, with the borders either side.
+			$scale = min( $width / $sw, $height / $sh );
+			$dw    = (int) round( $sw * $scale );
+			$dh    = (int) round( $sh * $scale );
+			imagecopyresampled( $canvas, $source, (int) ( ( $width - $dw ) / 2 ), (int) ( ( $height - $dh ) / 2 ), 0, 0, $dw, $dh, $sw, $sh );
+		}
+		$saved = imagejpeg( $canvas, $dir . '/' . $name, 90 );
+		imagedestroy( $source );
+		imagedestroy( $canvas );
+		return $saved ? $url : $original;
+	}
+
 	private static function post_instagram( $settings, $image, $caption ) {
 		if ( '' === $settings['ig_user_id'] ) {
 			return new WP_Error( 'dss_ig', __( 'No Instagram account ID is saved in Settings (use "Check connection" to find it).', 'daily-social-share' ) );

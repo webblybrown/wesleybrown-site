@@ -117,6 +117,20 @@ class WBC_Tools {
 				'input'       => array( 'type' => 'object', 'properties' => array( 'limit' => array( 'type' => 'integer', 'description' => 'Up to 6, default 4' ), 'retry_flagged' => array( 'type' => 'boolean', 'description' => 'Also try again the days flagged as place not known' ) ) ),
 			),
 			array(
+				'name'        => 'social_rewrite',
+				'write'       => true,
+				'description' => 'Rewrite one planned social post from notes Wesley has given about the photograph (where it is, when, its history), exactly as the Rewrite button does: the post stays "needs approval", and with notes the photograph is also given its real title, alt text and file name. dry_run=true only shows what would be written and changes nothing. Only with notes Wesley supplied; never invent them.',
+				'input'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'date'    => array( 'type' => 'string', 'description' => 'The day of the post, YYYY-MM-DD' ),
+						'notes'   => array( 'type' => 'string' ),
+						'dry_run' => array( 'type' => 'boolean' ),
+					),
+					'required'   => array( 'date' ),
+				),
+			),
+			array(
 				'name'        => 'shop_status',
 				'write'       => false,
 				'description' => 'Whether prints can actually be bought: WooCommerce "coming soon" mode, which payment methods are switched on, the delivery zones and rates, and the print prices.',
@@ -271,6 +285,8 @@ class WBC_Tools {
 				return self::update_content( $args );
 			case 'shop_status':
 				return self::shop();
+			case 'social_rewrite':
+				return self::social_rewrite( $args );
 			case 'social_write_posts':
 				return self::social_write( $args );
 			case 'media_cleanup':
@@ -898,6 +914,38 @@ class WBC_Tools {
 			'url'             => wp_get_attachment_url( $id ),
 			'backup_sizes'    => array_keys( (array) get_post_meta( $id, '_wp_attachment_backup_sizes', true ) ),
 		);
+	}
+
+	private static function social_rewrite( $args ) {
+		if ( ! class_exists( 'DSS_Queue' ) || ! class_exists( 'DSS_AI' ) ) {
+			return array( 'error' => 'Daily Social Share is not active.' );
+		}
+		$date = isset( $args['date'] ) ? sanitize_text_field( $args['date'] ) : '';
+		$row  = preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ? DSS_Queue::get_for_date( $date ) : null;
+		if ( ! $row || ! DSS_Queue::is_editable( $row ) ) {
+			return array( 'error' => 'There is no post on that day that can still be changed.' );
+		}
+		$photo = (int) $row->attachment_id;
+		$notes = isset( $args['notes'] ) ? sanitize_textarea_field( (string) $args['notes'] ) : null;
+		$was   = (string) get_post_meta( $photo, '_dss_notes', true );
+		if ( null !== $notes ) {
+			'' === $notes ? delete_post_meta( $photo, '_dss_notes' ) : update_post_meta( $photo, '_dss_notes', $notes );
+		}
+		if ( ! empty( $args['dry_run'] ) ) {
+			$flag   = (string) get_post_meta( $photo, '_dss_needs_info', true );
+			$result = DSS_AI::generate( $photo );
+			$reply  = DSS_AI::$last;
+			// Put everything back as it was.
+			'' === $was ? delete_post_meta( $photo, '_dss_notes' ) : update_post_meta( $photo, '_dss_notes', $was );
+			'' === $flag ? delete_post_meta( $photo, '_dss_needs_info' ) : update_post_meta( $photo, '_dss_needs_info', $flag );
+			return array( 'dry_run' => true, 'photo' => get_the_title( $photo ), 'would_write' => is_wp_error( $result ) ? 'NOT WRITTEN: ' . $result->get_error_message() : $result, 'would_name_photo' => array_intersect_key( (array) $reply, array( 'image_title' => 1, 'image_alt' => 1, 'file_name' => 1 ) ) );
+		}
+		$result = DSS_AI::write_for_row( $row );
+		if ( is_wp_error( $result ) ) {
+			return array( 'error' => $result->get_error_message() );
+		}
+		$named = ( null !== $notes && '' !== $notes ) ? DSS_AI::apply_image_names( $photo ) : array();
+		return array( 'ok' => true, 'date' => $date, 'post' => $result, 'photo_now' => $named );
 	}
 
 	private static function social_write( $args ) {

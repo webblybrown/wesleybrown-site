@@ -404,7 +404,9 @@ class DSS_Admin {
 		if ( is_array( $meta ) && ! empty( $meta['width'] ) && ! empty( $meta['height'] ) ) {
 			$ratio = $meta['width'] / $meta['height'];
 			if ( $ratio < 0.8 || $ratio > 1.91 ) {
-				$warnings[] = __( 'This shape is outside what Instagram accepts (between 4:5 portrait and 1.91:1 landscape), so it may be rejected there.', 'daily-social-share' );
+				$warnings[] = 'crop' === $settings['ig_fit']
+					? __( 'This shape is outside what Instagram accepts, so Instagram gets a version cropped to fit. Facebook gets the whole photograph.', 'daily-social-share' )
+					: __( 'This shape is outside what Instagram accepts, so Instagram gets the whole photograph with borders added. Facebook gets it as it is.', 'daily-social-share' );
 			}
 		}
 		return $warnings;
@@ -738,6 +740,9 @@ class DSS_Admin {
 		$model               = isset( $input['openai_model'] ) ? sanitize_text_field( $input['openai_model'] ) : '';
 		$out['openai_model'] = '' !== $model ? $model : $old['openai_model'];
 
+		$fit           = isset( $input['ig_fit'] ) ? sanitize_key( $input['ig_fit'] ) : '';
+		$out['ig_fit'] = in_array( $fit, array( 'border_dark', 'border_white', 'crop' ), true ) ? $fit : 'border_dark';
+
 		$mode              = isset( $input['title_mode'] ) ? sanitize_key( $input['title_mode'] ) : '';
 		$out['title_mode'] = in_array( $mode, array( 'subject', 'first_line', 'ignore' ), true ) ? $mode : 'subject';
 
@@ -855,6 +860,17 @@ class DSS_Admin {
 							<label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[fb_enabled]" value="1" <?php checked( $s['fb_enabled'] ); ?> /> Facebook</label><br />
 							<label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[ig_enabled]" value="1" <?php checked( $s['ig_enabled'] ); ?> /> Instagram</label>
 							<p class="description"><?php esc_html_e( 'Every post goes to each network ticked here.', 'daily-social-share' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="dss-ig-fit"><?php esc_html_e( 'Tall and very wide photographs on Instagram', 'daily-social-share' ); ?></label></th>
+						<td>
+							<select id="dss-ig-fit" name="<?php echo esc_attr( $n ); ?>[ig_fit]">
+								<option value="border_dark" <?php selected( $s['ig_fit'], 'border_dark' ); ?>><?php esc_html_e( 'Keep the whole photograph, with dark borders', 'daily-social-share' ); ?></option>
+								<option value="border_white" <?php selected( $s['ig_fit'], 'border_white' ); ?>><?php esc_html_e( 'Keep the whole photograph, with white borders', 'daily-social-share' ); ?></option>
+								<option value="crop" <?php selected( $s['ig_fit'], 'crop' ); ?>><?php esc_html_e( 'Crop the photograph to fit (trims the edges evenly)', 'daily-social-share' ); ?></option>
+							</select>
+							<p class="description"><?php esc_html_e( 'Instagram only takes shapes between 4:5 upright and 1.91:1 wide. A photograph outside that (most portrait shots are 2:3) is fitted this way for Instagram only. Facebook and your website always get the original.', 'daily-social-share' ); ?></p>
 						</td>
 					</tr>
 				</table>
