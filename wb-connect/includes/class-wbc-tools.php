@@ -114,7 +114,7 @@ class WBC_Tools {
 				'name'        => 'social_write_posts',
 				'write'       => true,
 				'description' => 'Write the draft text for planned social posts that have none yet (up to 6 a call). Every post stays "needs approval": this cannot approve or send anything. Returns what was written for each day, or why it could not be (for example the place is not known).',
-				'input'       => array( 'type' => 'object', 'properties' => array( 'limit' => array( 'type' => 'integer', 'description' => 'Up to 6, default 4' ) ) ),
+				'input'       => array( 'type' => 'object', 'properties' => array( 'limit' => array( 'type' => 'integer', 'description' => 'Up to 6, default 4' ), 'retry_flagged' => array( 'type' => 'boolean', 'description' => 'Also try again the days flagged as place not known' ) ) ),
 			),
 			array(
 				'name'        => 'shop_status',
@@ -906,6 +906,14 @@ class WBC_Tools {
 		}
 		$limit = max( 1, min( 6, isset( $args['limit'] ) ? (int) $args['limit'] : 4 ) );
 		$stop  = time() + 45;
+		if ( ! empty( $args['retry_flagged'] ) ) {
+			// Days flagged "place not known" are tried again.
+			foreach ( DSS_Queue::get_schedule() as $row ) {
+				if ( '' === (string) $row->caption && 'draft' === $row->status ) {
+					delete_post_meta( (int) $row->attachment_id, '_dss_needs_info' );
+				}
+			}
+		}
 		$out   = array();
 		foreach ( DSS_Queue::needing_caption( $limit ) as $row ) {
 			$result = DSS_AI::write_for_row( $row );
