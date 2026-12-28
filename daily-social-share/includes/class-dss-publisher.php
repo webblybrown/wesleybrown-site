@@ -253,8 +253,9 @@ class DSS_Publisher {
 			return new WP_Error( 'dss_ig', __( 'Instagram did not accept the image.', 'daily-social-share' ) );
 		}
 
-		// Give Instagram a moment to fetch the image.
-		for ( $i = 0; $i < 6; $i++ ) {
+		// Give Instagram time to fetch and process the image: usually a few
+		// seconds, sometimes most of a minute.
+		for ( $i = 0; $i < 20; $i++ ) {
 			$status = self::graph( 'GET', '/' . rawurlencode( $container['id'] ), array( 'fields' => 'status_code' ) );
 			if ( is_wp_error( $status ) || empty( $status['status_code'] ) || 'FINISHED' === $status['status_code'] ) {
 				break;
@@ -262,10 +263,17 @@ class DSS_Publisher {
 			if ( in_array( $status['status_code'], array( 'ERROR', 'EXPIRED' ), true ) ) {
 				return new WP_Error( 'dss_ig', __( 'Instagram could not process the image (it must be a JPEG, under 8 MB, between 4:5 and 1.91:1).', 'daily-social-share' ) );
 			}
-			sleep( 2 );
+			sleep( 3 );
 		}
 
-		$published = self::graph( 'POST', $ig . '/media_publish', array( 'creation_id' => $container['id'] ) );
+		// "Not ready" only means it is still processing: wait and ask again.
+		for ( $try = 0; $try < 5; $try++ ) {
+			$published = self::graph( 'POST', $ig . '/media_publish', array( 'creation_id' => $container['id'] ) );
+			if ( ! is_wp_error( $published ) || false === stripos( $published->get_error_message(), 'not ready' ) ) {
+				break;
+			}
+			sleep( 6 );
+		}
 		if ( is_wp_error( $published ) ) {
 			return $published;
 		}

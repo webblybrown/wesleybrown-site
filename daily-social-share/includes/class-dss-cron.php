@@ -60,8 +60,19 @@ class DSS_Cron {
 		}
 
 		$row = DSS_Queue::get_for_date( dss_today() );
-		if ( ! $row || 'approved' !== $row->status ) {
+		if ( ! $row ) {
 			return;
+		}
+		// A post that reached one network but not the other is tried again
+		// each hour for the rest of the day. It was approved, and only the
+		// network that did not get it is sent to.
+		$half_sent = 'failed' === $row->status && ( '' !== $row->fb_post_id || '' !== $row->ig_post_id );
+		if ( 'approved' !== $row->status && ! $half_sent ) {
+			return;
+		}
+		if ( $half_sent ) {
+			DSS_Publisher::publish_row( $row );
+			return; // the first failure has already been emailed
 		}
 
 		$result = DSS_Publisher::publish_row( $row );
