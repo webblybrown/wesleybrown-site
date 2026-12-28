@@ -440,6 +440,28 @@ class DSS_Publisher {
 	 * @param array  $args   Parameters.
 	 * @return array|WP_Error
 	 */
+	/**
+	 * Ask Instagram what became of a post, and which account posts go to.
+	 * Read only; nothing here returns a token.
+	 *
+	 * @param string $media_id The id Instagram gave when the post was made.
+	 * @return array
+	 */
+	public static function instagram_lookup( $media_id ) {
+		$settings = dss_get_settings();
+		self::use_page_token();
+		$out     = array();
+		$account = self::graph( 'GET', '/' . rawurlencode( $settings['ig_user_id'] ), array( 'fields' => 'username,media_count' ) );
+		$out['account'] = is_wp_error( $account ) ? 'could not be read: ' . $account->get_error_message() : array( 'username' => isset( $account['username'] ) ? $account['username'] : '', 'posts' => isset( $account['media_count'] ) ? (int) $account['media_count'] : null );
+		if ( '' !== (string) $media_id ) {
+			$post = self::graph( 'GET', '/' . rawurlencode( $media_id ), array( 'fields' => 'permalink,username,timestamp,media_type,caption' ) );
+			$out['post'] = is_wp_error( $post ) ? 'could not be read: ' . $post->get_error_message() : array( 'permalink' => isset( $post['permalink'] ) ? $post['permalink'] : '', 'username' => isset( $post['username'] ) ? $post['username'] : '', 'when' => isset( $post['timestamp'] ) ? $post['timestamp'] : '', 'type' => isset( $post['media_type'] ) ? $post['media_type'] : '', 'starts' => isset( $post['caption'] ) ? mb_substr( $post['caption'], 0, 60 ) : '' );
+		}
+		$latest = self::graph( 'GET', '/' . rawurlencode( $settings['ig_user_id'] ) . '/media', array( 'fields' => 'permalink,timestamp', 'limit' => '5' ) );
+		$out['latest_on_account'] = is_wp_error( $latest ) ? 'could not be read: ' . $latest->get_error_message() : ( isset( $latest['data'] ) ? $latest['data'] : array() );
+		return $out;
+	}
+
 	private static function graph( $method, $path, array $args ) {
 		$settings             = dss_get_settings();
 		$args['access_token'] = null !== self::$page_token ? self::$page_token : $settings['meta_token'];

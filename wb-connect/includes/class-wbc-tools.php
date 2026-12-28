@@ -137,6 +137,12 @@ class WBC_Tools {
 				'input'       => array( 'type' => 'object', 'properties' => array( 'contains' => array( 'type' => 'string' ), 'run' => array( 'type' => 'boolean' ) ) ),
 			),
 			array(
+				'name'        => 'social_check_instagram',
+				'write'       => false,
+				'description' => 'Ask Instagram about a post the plugin sent: its address, which account it went to and when, plus the account the plugin is connected to and its five newest posts. Give the day of the post (YYYY-MM-DD).',
+				'input'       => array( 'type' => 'object', 'properties' => array( 'date' => array( 'type' => 'string' ) ) ),
+			),
+			array(
 				'name'        => 'shop_status',
 				'write'       => false,
 				'description' => 'Whether prints can actually be bought: WooCommerce "coming soon" mode, which payment methods are switched on, the delivery zones and rates, and the print prices.',
@@ -291,6 +297,12 @@ class WBC_Tools {
 				return self::update_content( $args );
 			case 'shop_status':
 				return self::shop();
+			case 'social_check_instagram':
+				if ( ! class_exists( 'DSS_Publisher' ) || ! method_exists( 'DSS_Publisher', 'instagram_lookup' ) ) {
+					return array( 'error' => 'Daily Social Share cannot do this yet.' );
+				}
+				$row = isset( $args['date'] ) ? DSS_Queue::get_for_date( sanitize_text_field( $args['date'] ) ) : null;
+				return array( 'recorded_id' => $row ? (string) $row->ig_post_id : '' ) + DSS_Publisher::instagram_lookup( $row ? (string) $row->ig_post_id : '' );
 			case 'background_jobs':
 				return self::background_jobs( $args );
 			case 'social_rewrite':
